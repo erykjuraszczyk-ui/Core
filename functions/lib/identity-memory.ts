@@ -20,7 +20,28 @@ export function jsonResponse(data: unknown, status = 200, extraHeaders?: Headers
   headers.set("Cache-Control", "no-store");
   headers.set("Pragma", "no-cache");
   headers.set("X-Content-Type-Options", "nosniff");
-  return new Response(JSON.stringify(data), { status, headers });
+
+  let payload = data;
+  if (data !== null && typeof data === "object" && "error" in data &&
+      typeof (data as { error?: unknown }).error === "string") {
+    const message = (data as { error: string }).error;
+    const code = status === 400 ? "BAD_REQUEST"
+      : status === 401 ? "UNAUTHORIZED"
+      : status === 403 ? "FORBIDDEN"
+      : status === 404 ? "NOT_FOUND"
+      : status === 409 ? "CONFLICT"
+      : status >= 500 ? "SERVICE_UNAVAILABLE"
+      : "MEMORY_REQUEST_REJECTED";
+    payload = {
+      error: {
+        code,
+        message,
+        requestId: crypto.randomUUID(),
+        retryable: status >= 500,
+      },
+    };
+  }
+  return new Response(JSON.stringify(payload), { status, headers });
 }
 
 export function sameOrigin(request: Request): boolean {
