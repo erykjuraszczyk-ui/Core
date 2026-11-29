@@ -1,8 +1,10 @@
-import { onRequestPost as legacyChat } from "../chat";
+import { onRequestPost as legacyChat, onRequestPostWithMemorySpace } from "../chat";
+import { findSession } from "../../../lib/auth-session";
+import { findIdentityMemorySpace } from "../../../lib/identity-memory";
 
 type ChatContext = Parameters<typeof legacyChat>[0];
 
-const ALLOWED_BODY_KEYS = new Set(["messages", "personality", "mood"]);
+const ALLOWED_BODY_KEYS = new Set(["messages", "personality", "mood", "useMemory"]);
 const MAX_BODY_BYTES = 24_000;
 
 function apiError(status: number, code: string, message: string, retryable = false): Response {
@@ -124,6 +126,9 @@ export async function onRequestPost(context: ChatContext): Promise<Response> {
     return apiError(400, "INVALID_REQUEST_BODY", "Treść żądania musi być obiektem JSON.");
   }
 
+  if (payload.useMemory !== undefined && typeof payload.useMemory !== "boolean") {
+    return apiError(400, "INVALID_MEMORY_OPTION", "useMemory musi mieć wartość true albo false.");
+  }
   const unexpected = Object.keys(payload).find((key) => !ALLOWED_BODY_KEYS.has(key));
   if (unexpected) {
     return apiError(
@@ -135,8 +140,25 @@ export async function onRequestPost(context: ChatContext): Promise<Response> {
     );
   }
 
+  const { useMemory, ...chatPayload } = payload;
+  if (useMemory === true) {
+    if (memoryCapability) return apiError(400, "CONFLICTING_MEMORY_AUTH", "Wybierz pamięć konta albo lokalny token pamięci, nie oba jednocześnie.");
+    const session = await findSession(context.env, request);
+    if (!session) return apiError(401, "LOGIN_REQUIRED", "Zaloguj się, aby używać pamięci powiązanej z kontem.");
+    if (!context.env.CORTANA_DB) return apiError(503, "MEMORY_NOT_CONFIGURED", "Pamięć nie jest skonfigurowana po stronie serwera.", true);
+    const space = await findIdentityMemorySpace(context.env.CORTANA_DB, {
+      issuer: session.row.issuer,
+      subject: session.row.subject,
+    });
+    if (!space) return apiError(409, "MEMORY_NOT_LINKED", "Najpierw utwórz lub powiąż pamięć z kontem.");
+    return normalizeError(await onRequestPostWithMemorySpace({
+      ...context,
+      request: forwardedRequest(request, JSON.stringify(chatPayload)),
+    }, space.space_id));
+  }
+
   const body = JSON.stringify({
-    ...payload,
+    ...chatPayload,
     ...(memoryCapability ? { memoryToken: memoryCapability } : {}),
   });
   return normalizeError(await legacyChat({
