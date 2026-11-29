@@ -15,7 +15,7 @@ describe("CORTANA Core API v1", () => {
 
     expect(response.status).toBe(200);
     expect(body.service).toBe("cortana-core");
-    expect(body.version).toBe("0.12.0");
+    expect(body.version).toBe("0.13.0");
     expect(body.status).toBe("ok");
     expect(JSON.stringify(body)).not.toContain("server-only-secret");
   });
