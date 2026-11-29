@@ -42,7 +42,12 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
 
   const principal = { issuer: session.row.issuer, subject: session.row.subject };
   const existing = await findIdentityMemorySpace(env.CORTANA_DB, principal);
-  if (existing) return jsonResponse({ created: false, linked: true, entries: 0 });
+  if (existing) {
+    const count = await env.CORTANA_DB.prepare(
+      "SELECT COUNT(*) AS total FROM memory_entries WHERE space_id = ?",
+    ).bind(existing.space_id).first<{ total: number }>();
+    return jsonResponse({ created: false, linked: true, entries: count?.total || 0 });
+  }
 
   const id = crypto.randomUUID();
   const tokenHash = await hashMemoryToken(createMemoryToken());
@@ -82,10 +87,7 @@ export async function onRequestDelete(context: { request: Request; env: Env }): 
   ).bind(space.space_id).all<MemoryIdRow>();
   const ids = (rows.results || []).map((row) => row.id);
 
-  await env.CORTANA_DB.prepare("DELETE FROM memory_entries WHERE space_id = ?").bind(space.space_id).run();
-  await env.CORTANA_DB.prepare(
-    "DELETE FROM identity_memory_spaces WHERE issuer = ? AND subject = ? AND space_id = ?",
-  ).bind(session.row.issuer, session.row.subject, space.space_id).run();
+  // The memory_spaces foreign keys cascade to entries and identity mapping in one D1 statement.
   await env.CORTANA_DB.prepare("DELETE FROM memory_spaces WHERE id = ?").bind(space.space_id).run();
   await deleteMemoryVectors(env.CORTANA_VECTORIZE, ids);
 
