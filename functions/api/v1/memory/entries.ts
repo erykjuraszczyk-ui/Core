@@ -1,10 +1,10 @@
 import {
-  findIdentityMemorySpace, jsonResponse, parseJsonObject, parseTags, sameOrigin,
+  createIdempotentEntryId, findIdentityMemorySpace, jsonResponse, parseJsonObject, parseTags, sameOrigin,
   type IdentityMemoryEnv,
-} from "../../../../lib/identity-memory";
-import { findSession } from "../../../../lib/auth-session";
-import { mapMemoryRow, type MemoryEntry, type MemoryKind } from "../../../../lib/memory-store";
-import { upsertMemoryVector, type VectorizeIndex } from "../../../../lib/vector-memory";
+} from "../../../lib/identity-memory";
+import { findSession } from "../../../lib/auth-session";
+import { mapMemoryRow, type MemoryEntry, type MemoryKind } from "../../../lib/memory-store";
+import { upsertMemoryVector, type VectorizeIndex } from "../../../lib/vector-memory";
 
 type Env = IdentityMemoryEnv & { CORTANA_VECTORIZE?: VectorizeIndex };
 type MemoryRow = {
@@ -57,7 +57,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
   const content = body.content.trim();
   const kind = body.kind as MemoryKind;
   const tags = parseTags(body.tags);
-  const id = await (await import("../../../../lib/identity-memory")).createIdempotentEntryId(
+  const id = await createIdempotentEntryId(
     { issuer: session.row.issuer, subject: session.row.subject }, idempotencyKey,
   );
   const now = new Date().toISOString();
