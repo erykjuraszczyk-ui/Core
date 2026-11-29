@@ -112,6 +112,10 @@ export async function onRequestPost(context: ChatContext): Promise<Response> {
     return normalizeError(await legacyChat({ ...context, request: forwarded }));
   }
 
+  if (!isRecord(payload)) {
+    return apiError(400, "INVALID_REQUEST_BODY", "Treść żądania musi być obiektem JSON.");
+  }
+
   if (isRecord(payload)) {
     const unexpected = Object.keys(payload).find((key) => !ALLOWED_BODY_KEYS.has(key));
     if (unexpected) {
