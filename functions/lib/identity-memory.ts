@@ -1,5 +1,5 @@
 import { findSession, type AuthEnv } from "./auth-session";
-import { findMemorySpace, type D1Database } from "./memory-store";
+import type { D1Database } from "./memory-store";
 
 export type IdentityMemoryEnv = AuthEnv & {
   CORTANA_VECTORIZE?: {
