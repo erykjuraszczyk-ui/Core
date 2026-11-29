@@ -1,9 +1,22 @@
-import { findMemorySpace } from "../../../lib/memory-store";
+import { createMemoryToken, findMemorySpace, hashMemoryToken } from "../../../lib/memory-store";
 import {
   findIdentityMemorySpace, jsonResponse, parseBearerCapability, parseJsonObject,
   sameOrigin, type IdentityMemoryEnv,
 } from "../../../lib/identity-memory";
 import { findSession } from "../../../lib/auth-session";
+
+async function revokeLegacyCapability(
+  env: IdentityMemoryEnv,
+  memorySpaceId: string,
+  previousHash: string,
+): Promise<boolean> {
+  if (!env.CORTANA_DB) return false;
+  const replacementHash = await hashMemoryToken(createMemoryToken());
+  const result = await env.CORTANA_DB.prepare(
+    "UPDATE memory_spaces SET token_hash = ? WHERE id = ? AND token_hash = ?",
+  ).bind(replacementHash, memorySpaceId, previousHash).run();
+  return Boolean(result.meta?.changes);
+}
 
 export async function onRequestPost(context: { request: Request; env: IdentityMemoryEnv }): Promise<Response> {
   const { request, env } = context;
@@ -26,9 +39,13 @@ export async function onRequestPost(context: { request: Request; env: IdentityMe
   const principal = { issuer: session.row.issuer, subject: session.row.subject };
   const current = await findIdentityMemorySpace(env.CORTANA_DB, principal);
   if (current) {
-    return current.space_id === memorySpace.id
+    if (current.space_id !== memorySpace.id) {
+      return jsonResponse({ error: "To konto ma już inną przestrzeń pamięci. Automatyczne scalanie jest zablokowane." }, 409);
+    }
+    const revoked = await revokeLegacyCapability(env, memorySpace.id, memorySpace.token_hash);
+    return revoked
       ? jsonResponse({ linked: true, alreadyLinked: true })
-      : jsonResponse({ error: "To konto ma już inną przestrzeń pamięci. Automatyczne scalanie jest zablokowane." }, 409);
+      : jsonResponse({ error: "Pamięć jest powiązana, ale nie udało się potwierdzić unieważnienia starego tokenu. Ponów operację lub użyj sesji konta." }, 503);
   }
 
   const otherOwner = await env.CORTANA_DB.prepare(
@@ -42,8 +59,18 @@ export async function onRequestPost(context: { request: Request; env: IdentityMe
     ).bind(principal.issuer, principal.subject, memorySpace.id, new Date().toISOString()).run();
   } catch {
     const raced = await findIdentityMemorySpace(env.CORTANA_DB, principal);
-    if (raced?.space_id === memorySpace.id) return jsonResponse({ linked: true, alreadyLinked: true });
+    if (raced?.space_id === memorySpace.id) {
+      const revoked = await revokeLegacyCapability(env, memorySpace.id, memorySpace.token_hash);
+      return revoked
+        ? jsonResponse({ linked: true, alreadyLinked: true })
+        : jsonResponse({ error: "Pamięć jest powiązana, ale nie udało się unieważnić starego tokenu." }, 503);
+    }
     return jsonResponse({ error: "Nie udało się bezpiecznie powiązać pamięci. Sprawdź stan konta i spróbuj ponownie." }, 409);
+  }
+
+  const revoked = await revokeLegacyCapability(env, memorySpace.id, memorySpace.token_hash);
+  if (!revoked) {
+    return jsonResponse({ error: "Pamięć została powiązana, ale nie udało się unieważnić starego tokenu. Ponów operację." }, 503);
   }
 
   const count = await env.CORTANA_DB.prepare(
