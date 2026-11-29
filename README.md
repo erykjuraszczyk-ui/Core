@@ -1,6 +1,6 @@
 # CORTANA CORE
 
-**CORTANA CORE v0.10.0 — Isolated Execution Sandbox**
+**CORTANA CORE v0.12.0 — Versioned Core API v1**
 
 CORTANA is a browser-first, multi-platform AI agent project. v0.7.0 adds explicit response ratings and a local, reviewable preference-adaptation loop on top of the v0.6.0 personality profile. Semantic memory from v0.5.0 remains available.
 
@@ -111,3 +111,20 @@ A passing static check or sandbox run is not proof of safety. Human review and e
 - Runner input validation now measures UTF-8 bytes, rejects malformed UTF-8 and NUL bytes, and uses a shared tested contract.
 - Added unit tests for the runner input contract and a Bash syntax check for the launcher in CI.
 - These tests do not launch Docker or gVisor; container isolation still requires host-side integration testing.
+
+
+## v0.11.2 — Identity Session
+
+- Adds OIDC Authorization Code + PKCE login, one-time state/nonce validation, encrypted server-side token storage, and opaque HttpOnly session cookies.
+- Supports server-side refresh-token rotation and local session revocation.
+- Does not yet bind authenticated identities to memory spaces or enable cross-device memory access.
+- Production use still requires Auth0 tenant configuration, Cloudflare D1 migration 0002, fresh server-side encryption secrets, and deployment security review.
+
+## v0.12.0 — Versioned Core API v1 (initial runtime slice)
+
+- Adds `GET /api/v1/health` and `POST /api/v1/chat`.
+- Moves the browser chat client to the versioned chat route.
+- Accepts the existing memory capability only through the Authorization bearer header; the legacy JSON `memoryToken` field is rejected by the v1 route.
+- Normalizes chat errors to the machine-readable v1 API error envelope.
+- Keeps legacy `/api/chat` and `/api/health` routes available.
+- The OpenAPI memory routes remain contract-first and are not represented as deployed in this release.
