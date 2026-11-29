@@ -9,7 +9,8 @@ type StreamHandlers = {
   onToken: (token: string) => void;
   onError?: (message: string) => void;
   signal?: AbortSignal;
-  memoryToken?: string;\n  useAccountMemory?: boolean;
+  memoryToken?: string;
+  useAccountMemory?: boolean;\n  useAccountMemory?: boolean;
   personality?: "balanced" | "analytical" | "warm" | "concise";
   mood?: "neutral" | "curious" | "supportive" | "focused" | "positive" | "calm";
 };
