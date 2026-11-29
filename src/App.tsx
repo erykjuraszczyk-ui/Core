@@ -3,7 +3,7 @@ import HologramScene from "./components/HologramScene";
 import { streamAgentReply, type AgentMessage } from "./lib/agent";
 import { createSpeechRecognition, speakText, stopSpeaking, type CortanaSpeechRecognition } from "./lib/voice";
 import {
-  clearMemoryToken, createIdentityMemory, createIdentityMemory as createAccountMemory,
+  clearMemoryToken, createIdentityMemory as createAccountMemory,
   deleteIdentityMemory, deleteIdentityMemorySpace, deleteMemory, getIdentityMemoryStatus,
   initializeMemory, linkMemoryToIdentity, listIdentityMemories, listMemories, readMemoryToken,
   saveIdentityMemory, saveMemory, storeMemoryToken, type MemoryEntry, updateIdentityMemory, updateMemory,
@@ -147,7 +147,7 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/health")
+    fetch("/api/v1/health")
       .then((response) => {
         if (!response.ok) throw new Error("Health endpoint unavailable");
         return response.json() as Promise<{ status?: string }>;
