@@ -1,9 +1,9 @@
-import { findMemorySpace } from "../../../../lib/memory-store";
+import { findMemorySpace } from "../../../lib/memory-store";
 import {
   findIdentityMemorySpace, jsonResponse, parseBearerCapability, parseJsonObject,
   sameOrigin, type IdentityMemoryEnv,
-} from "../../../../lib/identity-memory";
-import { findSession } from "../../../../lib/auth-session";
+} from "../../../lib/identity-memory";
+import { findSession } from "../../../lib/auth-session";
 
 export async function onRequestPost(context: { request: Request; env: IdentityMemoryEnv }): Promise<Response> {
   const { request, env } = context;
