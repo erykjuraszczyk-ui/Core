@@ -460,7 +460,7 @@ export default function App() {
           <div className="identity-divider" />
           <div className="identity-meta">
             <div><span>PERSONALITY CORE</span><strong>DEFINED</strong></div>
-            <div><span>MEMORY CORE</span><strong className="muted-value">NOT CONNECTED</strong></div>
+            <div><span>MEMORY CORE</span><strong className={identityMemoryMode ? "" : "muted-value"}>{identityMemoryMode ? "ACCOUNT LINKED" : identitySession ? "ACCOUNT READY" : "NOT LINKED"}</strong></div>
             <div><span>EVOLUTION MODE</span><strong>GOVERNED</strong></div>
           </div>
           <div className="identity-footer"><span className="signal-bars"><i /><i /><i /><i /><i /></span><span>CORE INTEGRITY NOMINAL</span></div>
