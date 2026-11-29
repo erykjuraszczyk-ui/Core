@@ -1,11 +1,11 @@
 import {
   createMemoryToken, hashMemoryToken, type MemoryEntry,
-} from "../../../../lib/memory-store";
-import { deleteMemoryVectors, type VectorizeIndex } from "../../../../lib/vector-memory";
+} from "../../../lib/memory-store";
+import { deleteMemoryVectors, type VectorizeIndex } from "../../../lib/vector-memory";
 import {
   findIdentityMemorySpace, jsonResponse, parseJsonObject, sameOrigin, type IdentityMemoryEnv,
-} from "../../../../lib/identity-memory";
-import { findSession } from "../../../../lib/auth-session";
+} from "../../../lib/identity-memory";
+import { findSession } from "../../../lib/auth-session";
 
 type Env = IdentityMemoryEnv & { CORTANA_VECTORIZE?: VectorizeIndex };
 type MemoryIdRow = { id: string };
