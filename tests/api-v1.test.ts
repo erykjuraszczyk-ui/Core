@@ -90,7 +90,7 @@ describe("CORTANA Core API v1", () => {
         },
         body: JSON.stringify({ messages: [{ role: "user", content: "Cześć" }] }),
       }),
-      env: {},
+      env: { CORTANA_LLM_API_KEY: "test-only-key" },
     });
 
     expect(response.status).toBe(503);
