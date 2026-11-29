@@ -23,13 +23,13 @@ export async function onRequestGet(context: { env: Env }): Promise<Response> {
 
   return Response.json({
     service: "cortana-core",
-    version: "0.12.0",
+    version: "0.13.0",
     status: languageModel && persistentMemory ? "ok" : "degraded",
     integrations: {
       languageModel,
       persistentMemory,
       vectorMemory: Boolean(env.CORTANA_VECTORIZE && languageModel),
-      identitySession,
+      identitySession,\n      identityMemoryBinding: Boolean(env.CORTANA_DB),
       speechRecognition: "browser-api",
       speechSynthesis: "browser-api",
       vision: false,
