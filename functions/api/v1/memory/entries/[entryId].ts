@@ -3,7 +3,7 @@ import {
   type IdentityMemoryEnv,
 } from "../../../../lib/identity-memory";
 import { findSession } from "../../../../lib/auth-session";
-import { mapMemoryRow, type MemoryKind } from "../../../../lib/memory-store";
+import { mapMemoryRow, type MemoryEntry, type MemoryKind } from "../../../../lib/memory-store";
 import { deleteMemoryVectors, upsertMemoryVector, type VectorizeIndex } from "../../../../lib/vector-memory";
 
 type Env = IdentityMemoryEnv & { CORTANA_VECTORIZE?: VectorizeIndex };
