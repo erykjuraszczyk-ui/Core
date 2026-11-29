@@ -2,7 +2,12 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import HologramScene from "./components/HologramScene";
 import { streamAgentReply, type AgentMessage } from "./lib/agent";
 import { createSpeechRecognition, speakText, stopSpeaking, type CortanaSpeechRecognition } from "./lib/voice";
-import { clearMemoryToken, deleteMemory, initializeMemory, listMemories, readMemoryToken, saveMemory, storeMemoryToken, type MemoryEntry, updateMemory } from "./lib/memory";
+import {
+  clearMemoryToken, createIdentityMemory, createIdentityMemory as createAccountMemory,
+  deleteIdentityMemory, deleteIdentityMemorySpace, deleteMemory, getIdentityMemoryStatus,
+  initializeMemory, linkMemoryToIdentity, listIdentityMemories, listMemories, readMemoryToken,
+  saveIdentityMemory, saveMemory, storeMemoryToken, type MemoryEntry, updateIdentityMemory, updateMemory,
+} from "./lib/memory";
 import { classifyInteraction, readPersonality, savePersonality, type CortanaMood, type PersonalityStyle } from "./lib/emotion";
 import { clearFeedback, getLearningInsight, readFeedback, saveFeedback, type FeedbackRecord, type FeedbackRating } from "./lib/learning";
 import { clearProposals, createProposal, readProposals, transitionProposal, validateProposal, type ChangeProposal } from "./lib/change-governance";
@@ -19,7 +24,7 @@ type Message = {
 const initialMessages: Message[] = [{
   id: 1,
   role: "cortana",
-  text: "CORTANA CORE v0.9.1 uruchomiona. Kanał tekstowy łączy się z serwerowym modelem AI; Voice Core korzysta z API przeglądarki, jeśli jest dostępne. Pamięć trwała jest opcjonalna i domyślnie wyłączona.",
+  text: "CORTANA CORE v0.13.0 uruchomiona. Kanał tekstowy łączy się z serwerowym modelem AI; Voice Core korzysta z API przeglądarki, jeśli jest dostępne. Pamięć trwała jest opcjonalna i domyślnie wyłączona.",
   time: "SYSTEM",
 }];
 
@@ -52,6 +57,10 @@ export default function App() {
   const recognitionRef = useRef<CortanaSpeechRecognition | null>(null);
   const [memoryToken, setMemoryToken] = useState<string | null>(null);
   const [memoryEnabled, setMemoryEnabled] = useState(false);
+  const [identitySession, setIdentitySession] = useState<{ subject: string; issuer: string } | null>(null);
+  const [identityChecked, setIdentityChecked] = useState(false);
+  const [identityBusy, setIdentityBusy] = useState(false);
+  const [identityMemoryMode, setIdentityMemoryMode] = useState(false);
   const [memories, setMemories] = useState<MemoryEntry[]>([]);
   const [memoryDraft, setMemoryDraft] = useState("");
   const [memoryKind, setMemoryKind] = useState<"semantic" | "episode">("semantic");
@@ -114,6 +123,30 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    fetch("/api/auth/session", { cache: "no-store", credentials: "same-origin" })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return response.json() as Promise<{ authenticated?: boolean; user?: { subject?: string; issuer?: string } }>;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const user = data?.authenticated && data.user?.subject && data.user.issuer
+          ? { subject: data.user.subject, issuer: data.user.issuer }
+          : null;
+        setIdentitySession(user);
+        setIdentityChecked(true);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setIdentitySession(null);
+          setIdentityChecked(true);
+        }
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     fetch("/api/health")
       .then((response) => {
         if (!response.ok) throw new Error("Health endpoint unavailable");
@@ -128,8 +161,65 @@ export default function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages]);
 
+  function startIdentityLogin() {
+    window.location.assign("/api/auth/login?returnTo=%2F");
+  }
+
+  async function endIdentitySession() {
+    setIdentityBusy(true);
+    try {
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Nie udało się zakończyć sesji konta.");
+      setIdentitySession(null);
+      setIdentityMemoryMode(false);
+      setMemoryEnabled(false);
+      setMemories([]);
+      setMemoryNotice("WYLOGOWANO · PAMIĘĆ KONTA ZABLOKOWANA");
+    } catch (error) {
+      setMemoryNotice(error instanceof Error ? error.message : "Błąd wylogowania.");
+    } finally {
+      setIdentityBusy(false);
+    }
+  }
+
   async function enableMemory() {
     try {
+      if (identitySession) {
+        const status = await getIdentityMemoryStatus();
+        if (!status.linked) {
+          let linkedExisting = false;
+          if (memoryToken) {
+            linkedExisting = window.confirm(
+              "Powiązać obecną pamięć tej przeglądarki z zalogowanym kontem? Wpisy zostaną przypisane do tego konta i będą dostępne na innych zalogowanych urządzeniach."
+            );
+          }
+          if (linkedExisting && memoryToken) {
+            await linkMemoryToIdentity(memoryToken);
+            clearMemoryToken();
+            setMemoryToken(null);
+          } else {
+            if (memoryToken) {
+              const createSeparate = window.confirm(
+                "Nie łączymy starej pamięci. Utworzyć osobną, pustą pamięć przypisaną do konta?"
+              );
+              if (!createSeparate) return;
+            }
+            await createAccountMemory();
+          }
+        }
+        const entries = await listIdentityMemories();
+        setIdentityMemoryMode(true);
+        setMemories(entries);
+        setMemoryEnabled(true);
+        setMemoryNotice(`PAMIĘĆ KONTA AKTYWNA · ${entries.length} WPISÓW`);
+        return;
+      }
+
+      setIdentityMemoryMode(false);
       let token = memoryToken;
       if (!token) {
         token = await initializeMemory();
@@ -139,21 +229,28 @@ export default function App() {
       const entries = await listMemories(token);
       setMemories(entries);
       setMemoryEnabled(true);
-      setMemoryNotice(`PAMIĘĆ AKTYWNA · ${entries.length} WPISÓW`);
+      setMemoryNotice(`PAMIĘĆ LOKALNA AKTYWNA · ${entries.length} WPISÓW`);
     } catch (error) {
       setMemoryNotice(error instanceof Error ? error.message : "Nie udało się uruchomić pamięci.");
     }
   }
 
   async function saveMemoryEntry() {
-    if (!memoryToken || !memoryDraft.trim()) return;
+    if (!memoryEnabled || (!identityMemoryMode && !memoryToken) || !memoryDraft.trim()) return;
     try {
       if (memoryEditingId) {
-        await updateMemory(memoryToken, memoryEditingId, memoryDraft.trim(), memoryKind);
-        setMemories((current) => current.map((entry) => entry.id === memoryEditingId ? { ...entry, content: memoryDraft.trim(), kind: memoryKind, updatedAt: new Date().toISOString() } : entry));
+        if (identityMemoryMode) {
+          const updated = await updateIdentityMemory(memoryEditingId, memoryDraft.trim(), memoryKind);
+          setMemories((current) => current.map((entry) => entry.id === memoryEditingId ? updated : entry));
+        } else if (memoryToken) {
+          await updateMemory(memoryToken, memoryEditingId, memoryDraft.trim(), memoryKind);
+          setMemories((current) => current.map((entry) => entry.id === memoryEditingId ? { ...entry, content: memoryDraft.trim(), kind: memoryKind, updatedAt: new Date().toISOString() } : entry));
+        }
         setMemoryNotice("ZAKTUALIZOWANO WPIS");
       } else {
-        const entry = await saveMemory(memoryToken, memoryDraft.trim(), memoryKind);
+        const entry = identityMemoryMode
+          ? await saveIdentityMemory(memoryDraft.trim(), memoryKind)
+          : await saveMemory(memoryToken!, memoryDraft.trim(), memoryKind);
         setMemories((current) => [entry, ...current]);
         setMemoryNotice("ZAPISANO ZATWIERDZONY WPIS");
       }
@@ -165,9 +262,10 @@ export default function App() {
   }
 
   async function removeMemoryEntry(id: string) {
-    if (!memoryToken) return;
+    if (!identityMemoryMode && !memoryToken) return;
     try {
-      await deleteMemory(memoryToken, id);
+      if (identityMemoryMode) await deleteIdentityMemory(id);
+      else if (memoryToken) await deleteMemory(memoryToken, id);
       setMemories((current) => current.filter((entry) => entry.id !== id));
       setMemoryNotice("WPIS USUNIĘTY");
     } catch (error) {
@@ -187,11 +285,16 @@ export default function App() {
   }
 
   async function eraseAllMemory() {
-    if (!memoryToken || !window.confirm("Usunąć wszystkie zapisane wspomnienia CORTANY? Tej operacji nie można cofnąć.")) return;
+    if ((!identityMemoryMode && !memoryToken) || !window.confirm("Usunąć wszystkie zapisane wspomnienia CORTANY? Tej operacji nie można cofnąć.")) return;
     try {
-      await deleteMemory(memoryToken);
-      clearMemoryToken();
-      setMemoryToken(null);
+      if (identityMemoryMode) {
+        await deleteIdentityMemorySpace();
+        setIdentityMemoryMode(false);
+      } else if (memoryToken) {
+        await deleteMemory(memoryToken);
+        clearMemoryToken();
+        setMemoryToken(null);
+      }
       setMemoryEnabled(false);
       setMemories([]);
       setMemoryNotice("PAMIĘĆ USUNIĘTA");
@@ -280,7 +383,8 @@ export default function App() {
     try {
       await streamAgentReply(history, {
         signal: controller.signal,
-        memoryToken: memoryEnabled ? memoryToken || undefined : undefined,
+        memoryToken: memoryEnabled && !identityMemoryMode ? memoryToken || undefined : undefined,
+        useAccountMemory: memoryEnabled && identityMemoryMode,
         personality,
         mood,
         onToken: (token) => {
@@ -315,12 +419,15 @@ export default function App() {
       <header className="topbar">
         <a className="brand" href="#top" aria-label="CORTANA CORE — strona główna">
           <span className="brand-mark">C</span>
-          <span className="brand-copy"><strong>CORTANA</strong><small>CORE SYSTEM / 0.9.1</small></span>
+          <span className="brand-copy"><strong>CORTANA</strong><small>CORE SYSTEM / 0.13.0</small></span>
         </a>
         <div className="topbar-center"><span className="live-dot" /> HOLOGRAPHIC RUNTIME</div>
         <div className="topbar-right">
           <span className={`api-pill api-${apiStatus}`}><span className="mini-dot" />{apiLabel}</span>
-          <span className="version-tag">BUILD 001</span>
+          <button type="button" className="voice-button" onClick={identitySession ? endIdentitySession : startIdentityLogin} disabled={identityBusy || !identityChecked}>
+            {identityBusy ? "KONTO..." : identitySession ? "WYLOGUJ" : "ZALOGUJ"}
+          </button>
+          <span className="version-tag">BUILD 013</span>
         </div>
       </header>
 
@@ -480,13 +587,13 @@ export default function App() {
           <section className="memory-panel" aria-label="Pamięć CORTANY">
             <div className="memory-heading">
               <strong>MEMORY CORE</strong>
-              <span>{memoryEnabled ? `AKTYWNA · ${memories.length}` : "WYŁĄCZONA"}</span>
+              <span>{memoryEnabled ? `${identityMemoryMode ? "KONTO" : "LOKALNA"} · AKTYWNA · ${memories.length}` : "WYŁĄCZONA"}</span>
             </div>
             <div className="memory-toolbar">
               <button type="button" className="voice-button" onClick={enableMemory} disabled={memoryEnabled}>WŁĄCZ PAMIĘĆ</button>
               <button type="button" className="voice-button" onClick={() => { setMemoryEnabled(false); setMemoryNotice("PAMIĘĆ WYŁĄCZONA DLA ROZMOWY"); }} disabled={!memoryEnabled}>WYŁĄCZ</button>
               <button type="button" className="voice-button" onClick={exportMemories} disabled={!memories.length}>EKSPORTUJ</button>
-              <button type="button" className="voice-button voice-stop" onClick={eraseAllMemory} disabled={!memoryToken}>USUŃ WSZYSTKO</button>
+              <button type="button" className="voice-button voice-stop" onClick={eraseAllMemory} disabled={!memoryToken && !identityMemoryMode}>USUŃ WSZYSTKO</button>
             </div>
             {memoryEnabled && <div className="memory-editor">
               <select value={memoryKind} onChange={(event) => setMemoryKind(event.target.value as "semantic" | "episode")} aria-label="Rodzaj pamięci"><option value="semantic">FAKT / PREFERENCJA</option><option value="episode">ZDARZENIE / EPIZOD</option></select>
@@ -503,7 +610,7 @@ export default function App() {
                 </div>)}
               </div>
             </div>}
-            <div className="memory-notice" role="status">{memoryNotice} · ZAPIS TYLKO RĘCZNY</div>
+            <div className="memory-notice" role="status">{memoryNotice} · ZAPIS TYLKO RĘCZNY · {identitySession ? "SESJA KONTA AKTYWNA" : "TRYB LOKALNY"}</div>
           </section>
           <div className="voice-toolbar" aria-label="Sterowanie głosem">
             <button type="button" className={`voice-button ${isListening ? "voice-active" : ""}`} onClick={isListening ? stopListening : startListening} disabled={isSending && !isListening} aria-pressed={isListening}>{isListening ? "■ ZATRZYMAJ NASŁUCH" : "◉ MÓW DO CORTANY"}</button>
