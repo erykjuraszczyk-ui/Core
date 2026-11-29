@@ -34,10 +34,10 @@ export async function streamAgentReply(
   messages: AgentMessage[],
   handlers: StreamHandlers,
 ): Promise<void> {
-  const response = await fetch("/api/chat", {
+  const response = await fetch("/api/v1/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-    body: JSON.stringify({ messages, ...(handlers.memoryToken ? { memoryToken: handlers.memoryToken } : {}), ...(handlers.personality ? { personality: handlers.personality } : {}), ...(handlers.mood ? { mood: handlers.mood } : {}) }),
+    headers: { "Content-Type": "application/json", "Accept": "text/event-stream", ...(handlers.memoryToken ? { Authorization: `Bearer ${handlers.memoryToken}` } : {}) },
+    body: JSON.stringify({ messages, ...(handlers.personality ? { personality: handlers.personality } : {}), ...(handlers.mood ? { mood: handlers.mood } : {}) }),
     signal: handlers.signal,
   });
 
