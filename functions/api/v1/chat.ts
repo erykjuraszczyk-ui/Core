@@ -26,6 +26,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function forwardedRequest(source: Request, body: string): Request {
+  const headers = new Headers(source.headers);
+  headers.delete("Content-Length");
+  return new Request(source.url, {
+    method: "POST",
+    headers,
+    body,
+    signal: source.signal,
+  });
+}
+
 function errorCode(status: number, supplied?: unknown): string {
   if (typeof supplied === "string" && /^[A-Z0-9_]{2,64}$/.test(supplied)) return supplied;
   if (status === 400) return "BAD_REQUEST";
@@ -103,48 +114,33 @@ export async function onRequestPost(context: ChatContext): Promise<Response> {
   try {
     payload = JSON.parse(raw);
   } catch {
-    const forwarded = new Request(request.url, {
-      method: "POST",
-      headers: request.headers,
-      body: raw,
-      signal: request.signal,
-    });
-    return normalizeError(await legacyChat({ ...context, request: forwarded }));
+    return normalizeError(await legacyChat({
+      ...context,
+      request: forwardedRequest(request, raw),
+    }));
   }
 
   if (!isRecord(payload)) {
     return apiError(400, "INVALID_REQUEST_BODY", "Treść żądania musi być obiektem JSON.");
   }
 
-  if (isRecord(payload)) {
-    const unexpected = Object.keys(payload).find((key) => !ALLOWED_BODY_KEYS.has(key));
-    if (unexpected) {
-      return apiError(
-        400,
-        "UNSUPPORTED_FIELD",
-        unexpected === "memoryToken"
-          ? "Token pamięci musi być przekazany w nagłówku Authorization."
-          : "Żądanie zawiera nieobsługiwane pole.",
-      );
-    }
-    const body = JSON.stringify({
-      ...payload,
-      ...(memoryCapability ? { memoryToken: memoryCapability } : {}),
-    });
-    const forwarded = new Request(request.url, {
-      method: "POST",
-      headers: request.headers,
-      body,
-      signal: request.signal,
-    });
-    return normalizeError(await legacyChat({ ...context, request: forwarded }));
+  const unexpected = Object.keys(payload).find((key) => !ALLOWED_BODY_KEYS.has(key));
+  if (unexpected) {
+    return apiError(
+      400,
+      "UNSUPPORTED_FIELD",
+      unexpected === "memoryToken"
+        ? "Token pamięci musi być przekazany w nagłówku Authorization."
+        : "Żądanie zawiera nieobsługiwane pole.",
+    );
   }
 
-  const forwarded = new Request(request.url, {
-    method: "POST",
-    headers: request.headers,
-    body: raw,
-    signal: request.signal,
+  const body = JSON.stringify({
+    ...payload,
+    ...(memoryCapability ? { memoryToken: memoryCapability } : {}),
   });
-  return normalizeError(await legacyChat({ ...context, request: forwarded }));
+  return normalizeError(await legacyChat({
+    ...context,
+    request: forwardedRequest(request, body),
+  }));
 }
