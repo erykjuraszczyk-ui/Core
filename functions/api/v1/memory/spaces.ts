@@ -1,5 +1,5 @@
 import {
-  createMemoryToken, hashMemoryToken, type MemoryEntry,
+  createMemoryToken, hashMemoryToken,
 } from "../../../lib/memory-store";
 import { deleteMemoryVectors, type VectorizeIndex } from "../../../lib/vector-memory";
 import {
