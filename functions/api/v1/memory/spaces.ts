@@ -49,21 +49,30 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     return jsonResponse({ created: false, linked: true, entries: count?.total || 0 });
   }
 
+  if (!env.CORTANA_DB.batch) {
+    return jsonResponse({ error: "Baza D1 nie udostępnia wymaganej transakcji batch." }, 503);
+  }
   const id = crypto.randomUUID();
   const tokenHash = await hashMemoryToken(createMemoryToken());
   const now = new Date().toISOString();
-  await env.CORTANA_DB.prepare(
-    "INSERT INTO memory_spaces (id, token_hash, created_at) VALUES (?, ?, ?)",
-  ).bind(id, tokenHash, now).run();
 
   try {
-    await env.CORTANA_DB.prepare(
-      "INSERT INTO identity_memory_spaces (issuer, subject, space_id, created_at) VALUES (?, ?, ?, ?)",
-    ).bind(principal.issuer, principal.subject, id, now).run();
+    await env.CORTANA_DB.batch([
+      env.CORTANA_DB.prepare(
+        "INSERT INTO memory_spaces (id, token_hash, created_at) VALUES (?, ?, ?)",
+      ).bind(id, tokenHash, now),
+      env.CORTANA_DB.prepare(
+        "INSERT INTO identity_memory_spaces (issuer, subject, space_id, created_at) VALUES (?, ?, ?, ?)",
+      ).bind(principal.issuer, principal.subject, id, now),
+    ]);
   } catch {
-    await env.CORTANA_DB.prepare("DELETE FROM memory_spaces WHERE id = ?").bind(id).run();
     const raced = await findIdentityMemorySpace(env.CORTANA_DB, principal);
-    if (raced) return jsonResponse({ created: false, linked: true, entries: 0 });
+    if (raced) {
+      const count = await env.CORTANA_DB.prepare(
+        "SELECT COUNT(*) AS total FROM memory_entries WHERE space_id = ?",
+      ).bind(raced.space_id).first<{ total: number }>();
+      return jsonResponse({ created: false, linked: true, entries: count?.total || 0 });
+    }
     return jsonResponse({ error: "Nie udało się utworzyć przestrzeni pamięci." }, 503);
   }
 
@@ -87,8 +96,16 @@ export async function onRequestDelete(context: { request: Request; env: Env }): 
   ).bind(space.space_id).all<MemoryIdRow>();
   const ids = (rows.results || []).map((row) => row.id);
 
-  // The memory_spaces foreign keys cascade to entries and identity mapping in one D1 statement.
-  await env.CORTANA_DB.prepare("DELETE FROM memory_spaces WHERE id = ?").bind(space.space_id).run();
+  if (!env.CORTANA_DB.batch) {
+    return jsonResponse({ error: "Baza D1 nie udostępnia wymaganej transakcji batch." }, 503);
+  }
+  await env.CORTANA_DB.batch([
+    env.CORTANA_DB.prepare("DELETE FROM memory_entries WHERE space_id = ?").bind(space.space_id),
+    env.CORTANA_DB.prepare(
+      "DELETE FROM identity_memory_spaces WHERE issuer = ? AND subject = ? AND space_id = ?",
+    ).bind(session.row.issuer, session.row.subject, space.space_id),
+    env.CORTANA_DB.prepare("DELETE FROM memory_spaces WHERE id = ?").bind(space.space_id),
+  ]);
   await deleteMemoryVectors(env.CORTANA_VECTORIZE, ids);
 
   return jsonResponse({ deleted: true });
