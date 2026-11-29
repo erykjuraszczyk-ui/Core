@@ -1,0 +1,93 @@
+import {
+  createMemoryToken, hashMemoryToken, type MemoryEntry,
+} from "../../../../lib/memory-store";
+import { deleteMemoryVectors, type VectorizeIndex } from "../../../../lib/vector-memory";
+import {
+  findIdentityMemorySpace, jsonResponse, parseJsonObject, sameOrigin, type IdentityMemoryEnv,
+} from "../../../../lib/identity-memory";
+import { findSession } from "../../../../lib/auth-session";
+
+type Env = IdentityMemoryEnv & { CORTANA_VECTORIZE?: VectorizeIndex };
+type MemoryIdRow = { id: string };
+
+export async function onRequestGet(context: { request: Request; env: Env }): Promise<Response> {
+  const { request, env } = context;
+  if (!env.CORTANA_DB) return jsonResponse({ error: "Pamięć konta nie jest skonfigurowana." }, 503);
+  const session = await findSession(env, request);
+  if (!session) return jsonResponse({ error: "Wymagane jest zalogowanie." }, 401);
+
+  const space = await findIdentityMemorySpace(env.CORTANA_DB, {
+    issuer: session.row.issuer, subject: session.row.subject,
+  });
+  if (!space) return jsonResponse({ linked: false, entries: 0 });
+
+  const count = await env.CORTANA_DB.prepare(
+    "SELECT COUNT(*) AS total FROM memory_entries WHERE space_id = ?",
+  ).bind(space.space_id).first<{ total: number }>();
+
+  return jsonResponse({ linked: true, entries: count?.total || 0, createdAt: space.created_at });
+}
+
+export async function onRequestPost(context: { request: Request; env: Env }): Promise<Response> {
+  const { request, env } = context;
+  if (!env.CORTANA_DB) return jsonResponse({ error: "Pamięć konta nie jest skonfigurowana." }, 503);
+  if (!sameOrigin(request)) return jsonResponse({ error: "Niedozwolone źródło żądania." }, 403);
+  const session = await findSession(env, request);
+  if (!session) return jsonResponse({ error: "Wymagane jest zalogowanie." }, 401);
+
+  const body = await parseJsonObject(request);
+  if (!body || body.consent !== true || Object.keys(body).some((key) => key !== "consent")) {
+    return jsonResponse({ error: "Wymagana jest jawna zgoda na utworzenie pamięci konta." }, 400);
+  }
+
+  const principal = { issuer: session.row.issuer, subject: session.row.subject };
+  const existing = await findIdentityMemorySpace(env.CORTANA_DB, principal);
+  if (existing) return jsonResponse({ created: false, linked: true, entries: 0 });
+
+  const id = crypto.randomUUID();
+  const tokenHash = await hashMemoryToken(createMemoryToken());
+  const now = new Date().toISOString();
+  await env.CORTANA_DB.prepare(
+    "INSERT INTO memory_spaces (id, token_hash, created_at) VALUES (?, ?, ?)",
+  ).bind(id, tokenHash, now).run();
+
+  try {
+    await env.CORTANA_DB.prepare(
+      "INSERT INTO identity_memory_spaces (issuer, subject, space_id, created_at) VALUES (?, ?, ?, ?)",
+    ).bind(principal.issuer, principal.subject, id, now).run();
+  } catch {
+    await env.CORTANA_DB.prepare("DELETE FROM memory_spaces WHERE id = ?").bind(id).run();
+    const raced = await findIdentityMemorySpace(env.CORTANA_DB, principal);
+    if (raced) return jsonResponse({ created: false, linked: true, entries: 0 });
+    return jsonResponse({ error: "Nie udało się utworzyć przestrzeni pamięci." }, 503);
+  }
+
+  return jsonResponse({ created: true, linked: true, entries: 0 }, 201);
+}
+
+export async function onRequestDelete(context: { request: Request; env: Env }): Promise<Response> {
+  const { request, env } = context;
+  if (!env.CORTANA_DB) return jsonResponse({ error: "Pamięć konta nie jest skonfigurowana." }, 503);
+  if (!sameOrigin(request)) return jsonResponse({ error: "Niedozwolone źródło żądania." }, 403);
+  const session = await findSession(env, request);
+  if (!session) return jsonResponse({ error: "Wymagane jest zalogowanie." }, 401);
+
+  const space = await findIdentityMemorySpace(env.CORTANA_DB, {
+    issuer: session.row.issuer, subject: session.row.subject,
+  });
+  if (!space) return jsonResponse({ error: "Nie znaleziono pamięci konta." }, 404);
+
+  const rows = await env.CORTANA_DB.prepare(
+    "SELECT id FROM memory_entries WHERE space_id = ?",
+  ).bind(space.space_id).all<MemoryIdRow>();
+  const ids = (rows.results || []).map((row) => row.id);
+
+  await env.CORTANA_DB.prepare("DELETE FROM memory_entries WHERE space_id = ?").bind(space.space_id).run();
+  await env.CORTANA_DB.prepare(
+    "DELETE FROM identity_memory_spaces WHERE issuer = ? AND subject = ? AND space_id = ?",
+  ).bind(session.row.issuer, session.row.subject, space.space_id).run();
+  await env.CORTANA_DB.prepare("DELETE FROM memory_spaces WHERE id = ?").bind(space.space_id).run();
+  await deleteMemoryVectors(env.CORTANA_VECTORIZE, ids);
+
+  return jsonResponse({ deleted: true });
+}
