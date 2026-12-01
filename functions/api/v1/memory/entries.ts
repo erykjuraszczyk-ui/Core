@@ -2,7 +2,7 @@ import {
   createIdempotentEntryId, findIdentityMemorySpace, jsonResponse, parseJsonObject, parseTags, sameOrigin,
   type IdentityMemoryEnv,
 } from "../../../lib/identity-memory";
-import { findSession } from "../../../lib/auth-session";
+import { resolveIdentityPrincipal } from "../../../lib/identity-memory";
 import { mapMemoryRow, type MemoryKind } from "../../../lib/memory-store";
 import { upsertMemoryVector, type VectorizeIndex } from "../../../lib/vector-memory";
 
@@ -15,11 +15,9 @@ type MemoryRow = {
 export async function onRequestGet(context: { request: Request; env: Env }): Promise<Response> {
   const { request, env } = context;
   if (!env.CORTANA_DB) return jsonResponse({ error: "Pamięć konta nie jest skonfigurowana." }, 503);
-  const session = await findSession(env, request);
-  if (!session) return jsonResponse({ error: "Wymagane jest zalogowanie." }, 401);
-  const space = await findIdentityMemorySpace(env.CORTANA_DB, {
-    issuer: session.row.issuer, subject: session.row.subject,
-  });
+  const identity = await resolveIdentityPrincipal(env, request, ["cortana:memory:read"]);
+  if (!identity.ok) return jsonResponse({ error: identity.message }, identity.status);
+  const space = await findIdentityMemorySpace(env.CORTANA_DB, identity.principal);
   if (!space) return jsonResponse({ error: "Pamięć konta nie została jeszcze utworzona." }, 404);
 
   const result = await env.CORTANA_DB.prepare(
@@ -32,11 +30,9 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
   const { request, env } = context;
   if (!env.CORTANA_DB) return jsonResponse({ error: "Pamięć konta nie jest skonfigurowana." }, 503);
   if (!sameOrigin(request)) return jsonResponse({ error: "Niedozwolone źródło żądania." }, 403);
-  const session = await findSession(env, request);
-  if (!session) return jsonResponse({ error: "Wymagane jest zalogowanie." }, 401);
-  const space = await findIdentityMemorySpace(env.CORTANA_DB, {
-    issuer: session.row.issuer, subject: session.row.subject,
-  });
+  const identity = await resolveIdentityPrincipal(env, request, ["cortana:memory:write"]);
+  if (!identity.ok) return jsonResponse({ error: identity.message }, identity.status);
+  const space = await findIdentityMemorySpace(env.CORTANA_DB, identity.principal);
   if (!space) return jsonResponse({ error: "Pamięć konta nie została jeszcze utworzona." }, 404);
 
   const body = await parseJsonObject(request, 12_000);
@@ -58,7 +54,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
   const kind = body.kind as MemoryKind;
   const tags = parseTags(body.tags);
   const id = await createIdempotentEntryId(
-    { issuer: session.row.issuer, subject: session.row.subject }, idempotencyKey,
+    identity.principal, idempotencyKey,
   );
   const now = new Date().toISOString();
 
