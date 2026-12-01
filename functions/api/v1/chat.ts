@@ -1,6 +1,7 @@
 import { onRequestPost as legacyChat, onRequestPostWithMemorySpace } from "../chat";
-import { findSession } from "../../lib/auth-session";
-import { findIdentityMemorySpace } from "../../lib/identity-memory";
+
+import { findIdentityMemorySpace, resolveIdentityPrincipal } from "../../lib/identity-memory";
+import { readBearerToken } from "../../lib/identity";
 
 type ChatContext = Parameters<typeof legacyChat>[0];
 
