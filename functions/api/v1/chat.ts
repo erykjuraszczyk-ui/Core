@@ -1,9 +1,12 @@
 import { onRequestPost as legacyChat, onRequestPostWithMemorySpace } from "../chat";
 
-import { findIdentityMemorySpace, resolveIdentityPrincipal } from "../../lib/identity-memory";
+import { findIdentityMemorySpace, resolveIdentityPrincipal, type IdentityMemoryEnv } from "../../lib/identity-memory";
 import { readBearerToken } from "../../lib/identity";
 
-type ChatContext = Parameters<typeof legacyChat>[0];
+type LegacyChatContext = Parameters<typeof legacyChat>[0];
+type ChatContext = Omit<LegacyChatContext, "env"> & {
+  env: LegacyChatContext["env"] & IdentityMemoryEnv;
+};
 
 const ALLOWED_BODY_KEYS = new Set(["messages", "personality", "mood", "useMemory"]);
 const MAX_BODY_BYTES = 24_000;
