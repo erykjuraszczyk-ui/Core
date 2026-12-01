@@ -15,7 +15,7 @@ describe("CORTANA Core API v1", () => {
 
     expect(response.status).toBe(200);
     expect(body.service).toBe("cortana-core");
-    expect(body.version).toBe("0.13.0");
+    expect(body.version).toBe("0.14.0");
     expect(body.status).toBe("ok");
     expect(JSON.stringify(body)).not.toContain("server-only-secret");
   });
@@ -42,7 +42,7 @@ describe("CORTANA Core API v1", () => {
 
     expect(response.status).toBe(401);
     const body = await response.json() as { error: { code: string } };
-    expect(body.error.code).toBe("INVALID_MEMORY_CAPABILITY");
+    expect(body.error.code).toBe("INVALID_AUTHORIZATION");
   });
 
   it("does not accept the legacy memoryToken field in the v1 JSON body", async () => {
