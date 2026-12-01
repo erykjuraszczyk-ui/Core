@@ -1,6 +1,6 @@
 # CORTANA CORE — Project Specification
 
-**Baseline:** v0.13.0 · **Primary client:** browser · **Default language:** Polish
+**Baseline:** v0.14.0 · **Primary client:** browser · **Default language:** Polish
 
 This specification consolidates the source concept in *CORTANA — Instrukcja Systemu Żywego v2.0* with the initial implementation decisions.
 
@@ -194,3 +194,17 @@ Software state and retrieval behavior are not evidence of subjective experience 
 **Deployment requirements:** apply `migrations/0003_identity_memory_spaces.sql` after migrations 0001 and 0002, configure the v0.11.2 OIDC BFF secrets, and deploy the reviewed release.
 
 **Not included:** native Android PKCE/Keystore integration, native Windows/Linux clients, memory revision history, conflict-merge UI, automatic transcript ingestion, or autonomous memory extraction.
+
+
+## 18. v0.14.0 Native Identity Bridge
+
+- Extends the v0.13.0 identity-memory resolver to accept either a browser BFF session or a short-lived native access token.
+- Native JWTs must use RS256 and pass signature verification, exact issuer, Core API audience, expiry / not-before, and an allowlisted `azp` or `client_id`.
+- The allowlist is configured with `AUTH_NATIVE_CLIENT_IDS`; an empty allowlist fails closed for native access.
+- Native tokens require route-specific scopes: `cortana:chat:invoke`, `cortana:memory:read`, `cortana:memory:write`, `cortana:memory:delete`, and `cortana:memory:link`.
+- Browser BFF sessions retain their server-side HttpOnly cookie semantics and do not require native token scopes.
+- Native account-memory linking presents the legacy capability in `X-Cortana-Memory-Capability` alongside the native JWT. The capability is used only as proof of ownership and rotated on successful link.
+- No native client secret is stored in Core or shipped in a mobile/desktop binary.
+- Native clients use Authorization Code + PKCE in the system browser and store refresh credentials only in platform-protected storage.
+- The Core server does not provide a native refresh-token endpoint; native clients renew through the identity provider.
+- The release adds the server-side protocol boundary and platform integration documentation. Native client binaries and their platform-specific PKCE implementations remain separate work.
