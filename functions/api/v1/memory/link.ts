@@ -3,15 +3,15 @@ import {
   findIdentityMemorySpace, jsonResponse, parseBearerCapability, parseJsonObject,
   sameOrigin, type IdentityMemoryEnv,
 } from "../../../lib/identity-memory";
-import { findSession } from "../../../lib/auth-session";
+import { resolveIdentityPrincipal } from "../../../lib/identity-memory";
 
 export async function onRequestPost(context: { request: Request; env: IdentityMemoryEnv }): Promise<Response> {
   const { request, env } = context;
   if (!env.CORTANA_DB) return jsonResponse({ error: "Pamięć konta nie jest skonfigurowana." }, 503);
   if (!sameOrigin(request)) return jsonResponse({ error: "Niedozwolone źródło żądania." }, 403);
 
-  const session = await findSession(env, request);
-  if (!session) return jsonResponse({ error: "Zaloguj się, aby powiązać pamięć z kontem." }, 401);
+  const identity = await resolveIdentityPrincipal(env, request, ["cortana:memory:link"]);
+  if (!identity.ok) return jsonResponse({ error: identity.message }, identity.status);
 
   const body = await parseJsonObject(request);
   if (!body || body.consent !== true || Object.keys(body).some((key) => key !== "consent")) {
@@ -23,7 +23,7 @@ export async function onRequestPost(context: { request: Request; env: IdentityMe
   const memorySpace = await findMemorySpace(env.CORTANA_DB, capability);
   if (!memorySpace) return jsonResponse({ error: "Nie znaleziono pamięci dla podanego tokenu." }, 401);
 
-  const principal = { issuer: session.row.issuer, subject: session.row.subject };
+  const principal = identity.principal;
   const current = await findIdentityMemorySpace(env.CORTANA_DB, principal);
   if (current) {
     if (current.space_id !== memorySpace.id) {
