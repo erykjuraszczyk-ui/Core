@@ -1,6 +1,6 @@
 # CORTANA CORE
 
-**CORTANA CORE v0.13.0 — Unified Memory & Identity Engine**
+**CORTANA CORE v0.14.0 — Native Identity Bridge**
 
 CORTANA is a browser-first, multi-platform AI agent project. v0.7.0 adds explicit response ratings and a local, reviewable preference-adaptation loop on top of the v0.6.0 personality profile. Semantic memory from v0.5.0 remains available.
 
@@ -157,3 +157,17 @@ A passing static check or sandbox run is not proof of safety. Human review and e
 - This release enables account-bound memory for clients using the Core browser BFF session. Native Android PKCE login and device-key storage are a later client-integration milestone.
 - The release does not add memory revision history, conflict-merge UI, automatic transcript storage, camera/audio retention, or autonomous memory extraction.
 - Applying the D1 migration and configuring Auth0 in Cloudflare are operational deployment steps; they are not performed by the source-code PR.
+
+
+## v0.14.0 — Native Identity Bridge
+
+- Extends identity-bound memory endpoints to native public clients using short-lived OIDC access-token JWTs.
+- Verifies RS256 signatures, issuer, API audience, expiry / not-before, and the token's `azp` or `client_id` against `AUTH_NATIVE_CLIENT_IDS`.
+- Enforces route-specific scopes for native chat, memory read/write/delete and legacy-memory linking.
+- Keeps browser authentication on the existing server-side OIDC BFF and Secure, HttpOnly session cookie.
+- Allows native mutation calls without a browser `Origin` header only when a JWT bearer is presented; the route still verifies the token and scope.
+- Documents Authorization Code + PKCE, verified platform callbacks and OS-protected token storage for Android, Windows and Linux.
+
+Configure `AUTH_NATIVE_CLIENT_IDS` as a comma-separated Cloudflare Pages environment value after registering native/public OIDC applications. See [Native Identity Bridge](docs/architecture/NATIVE_IDENTITY_0.14.0.md).
+
+This Core release adds the shared API authentication boundary and integration contract. It does not create or publish Android, Windows or Linux binaries; each native client repository must implement its own PKCE callback and secure token storage.
