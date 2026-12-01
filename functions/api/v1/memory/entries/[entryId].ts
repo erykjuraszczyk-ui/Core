@@ -1,8 +1,8 @@
 import {
   findIdentityMemorySpace, jsonResponse, parseJsonObject, parseTags, sameOrigin,
-  type IdentityMemoryEnv,
+  resolveIdentityPrincipal, type IdentityMemoryEnv,
 } from "../../../../lib/identity-memory";
-import { resolveIdentityPrincipal } from "../../../../lib/identity-memory";
+
 import { mapMemoryRow, type MemoryEntry, type MemoryKind } from "../../../../lib/memory-store";
 import { deleteMemoryVectors, upsertMemoryVector, type VectorizeIndex } from "../../../../lib/vector-memory";
 
