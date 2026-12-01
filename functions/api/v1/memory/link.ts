@@ -1,9 +1,9 @@
 import { createMemoryToken, findMemorySpace, hashMemoryToken } from "../../../lib/memory-store";
 import {
   findIdentityMemorySpace, jsonResponse, parseBearerCapability, parseJsonObject,
-  sameOrigin, type IdentityMemoryEnv,
+  resolveIdentityPrincipal, sameOrigin, type IdentityMemoryEnv,
 } from "../../../lib/identity-memory";
-import { resolveIdentityPrincipal } from "../../../lib/identity-memory";
+
 
 export async function onRequestPost(context: { request: Request; env: IdentityMemoryEnv }): Promise<Response> {
   const { request, env } = context;
