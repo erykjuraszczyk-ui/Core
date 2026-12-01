@@ -64,7 +64,7 @@ Browser BFF sessions retain their server-side session semantics; they are not fo
 | `DELETE /api/v1/memory/entries/{entryId}` | Session cookie | `cortana:memory:delete` |
 | `POST /api/v1/memory/link` | Session + legacy capability | `cortana:memory:link` + `X-Cortana-Memory-Capability` |
 
-For native calls, `Origin` is not required. The server still verifies the bearer JWT, client allowlist and route scope before reading or mutating memory. Browser mutations continue to require exact same-origin `Origin`.
+For native calls, `Origin` is not required. The server still verifies the bearer JWT, client allowlist and route scope before reading or mutating memory. Browser mutations continue to require exact same-origin `Origin`. A malformed or invalid bearer token fails authentication; Core does not silently fall back to a browser cookie when a JWT bearer is present.
 
 ## Rollout and limits
 
