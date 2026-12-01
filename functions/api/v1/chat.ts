@@ -87,14 +87,11 @@ async function normalizeError(response: Response): Promise<Response> {
 export async function onRequestPost(context: ChatContext): Promise<Response> {
   const { request } = context;
   const authorization = request.headers.get("Authorization");
-  let memoryCapability: string | undefined;
-
-  if (authorization !== null) {
-    const match = /^Bearer ([a-f0-9]{64})$/.exec(authorization);
-    if (!match) {
-      return apiError(401, "INVALID_MEMORY_CAPABILITY", "Nieprawidłowy token pamięci.");
-    }
-    memoryCapability = match[1];
+  const capabilityMatch = /^Bearer ([a-f0-9]{64})$/.exec(authorization || "");
+  const memoryCapability = capabilityMatch?.[1];
+  const nativeAccessToken = authorization !== null && !memoryCapability;
+  if (nativeAccessToken && !readBearerToken(request)) {
+    return apiError(401, "INVALID_AUTHORIZATION", "Nieprawidłowy nagłówek Authorization.");
   }
 
   if (!request.headers.get("Content-Type")?.toLowerCase().includes("application/json")) {
@@ -129,6 +126,19 @@ export async function onRequestPost(context: ChatContext): Promise<Response> {
   if (payload.useMemory !== undefined && typeof payload.useMemory !== "boolean") {
     return apiError(400, "INVALID_MEMORY_OPTION", "useMemory musi mieć wartość true albo false.");
   }
+  let nativeIdentity: Awaited<ReturnType<typeof resolveIdentityPrincipal>> | null = null;
+  if (nativeAccessToken) {
+    nativeIdentity = await resolveIdentityPrincipal(
+      context.env,
+      request,
+      payload.useMemory === true
+        ? ["cortana:chat:invoke", "cortana:memory:read"]
+        : ["cortana:chat:invoke"],
+    );
+    if (!nativeIdentity.ok) {
+      return apiError(nativeIdentity.status, nativeIdentity.code, nativeIdentity.message, nativeIdentity.status === 503);
+    }
+  }
   const unexpected = Object.keys(payload).find((key) => !ALLOWED_BODY_KEYS.has(key));
   if (unexpected) {
     return apiError(
@@ -143,13 +153,14 @@ export async function onRequestPost(context: ChatContext): Promise<Response> {
   const { useMemory, ...chatPayload } = payload;
   if (useMemory === true) {
     if (memoryCapability) return apiError(400, "CONFLICTING_MEMORY_AUTH", "Wybierz pamięć konta albo lokalny token pamięci, nie oba jednocześnie.");
-    const session = await findSession(context.env, request);
-    if (!session) return apiError(401, "LOGIN_REQUIRED", "Zaloguj się, aby używać pamięci powiązanej z kontem.");
+    const identity = nativeIdentity?.ok
+      ? nativeIdentity
+      : await resolveIdentityPrincipal(context.env, request, ["cortana:memory:read"]);
+    if (!identity.ok) {
+      return apiError(identity.status, identity.code, identity.message, identity.status === 503);
+    }
     if (!context.env.CORTANA_DB) return apiError(503, "MEMORY_NOT_CONFIGURED", "Pamięć nie jest skonfigurowana po stronie serwera.", true);
-    const space = await findIdentityMemorySpace(context.env.CORTANA_DB, {
-      issuer: session.row.issuer,
-      subject: session.row.subject,
-    });
+    const space = await findIdentityMemorySpace(context.env.CORTANA_DB, identity.principal);
     if (!space) return apiError(409, "MEMORY_NOT_LINKED", "Najpierw utwórz lub powiąż pamięć z kontem.");
     return normalizeError(await onRequestPostWithMemorySpace({
       ...context,
