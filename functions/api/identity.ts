@@ -4,6 +4,7 @@ type Env = {
   AUTH_ISSUER?: string;
   AUTH_AUDIENCE?: string;
   AUTH_JWKS_URL?: string;
+  AUTH_NATIVE_CLIENT_IDS?: string;
 };
 
 function json(data: unknown, status = 200): Response {
@@ -34,8 +35,9 @@ export async function onRequestGet(context: { request: Request; env: Env }): Pro
     issuer: env.AUTH_ISSUER || "",
     audience: env.AUTH_AUDIENCE || "",
     jwksUrl: env.AUTH_JWKS_URL || "",
+    allowedClientIds: (env.AUTH_NATIVE_CLIENT_IDS || "").split(",").map((item) => item.trim()).filter(Boolean),
   };
-  if (!config.issuer || !config.audience || !config.jwksUrl) {
+  if (!config.issuer || !config.audience || !config.jwksUrl || !config.allowedClientIds?.length) {
     return json({ error: "Weryfikacja tożsamości nie jest skonfigurowana." }, 503);
   }
 
