@@ -3,9 +3,9 @@ import {
 } from "../../../lib/memory-store";
 import { deleteMemoryVectors, type VectorizeIndex } from "../../../lib/vector-memory";
 import {
-  findIdentityMemorySpace, jsonResponse, parseJsonObject, sameOrigin, type IdentityMemoryEnv,
+  findIdentityMemorySpace, jsonResponse, parseJsonObject, resolveIdentityPrincipal, sameOrigin, type IdentityMemoryEnv,
 } from "../../../lib/identity-memory";
-import { resolveIdentityPrincipal } from "../../../lib/identity-memory";
+
 
 type Env = IdentityMemoryEnv & { CORTANA_VECTORIZE?: VectorizeIndex };
 type MemoryIdRow = { id: string };
@@ -15,7 +15,6 @@ export async function onRequestGet(context: { request: Request; env: Env }): Pro
   if (!env.CORTANA_DB) return jsonResponse({ error: "Pamięć konta nie jest skonfigurowana." }, 503);
   const identity = await resolveIdentityPrincipal(env, request, ["cortana:memory:read"]);
   if (!identity.ok) return jsonResponse({ error: identity.message }, identity.status);
-
   const space = await findIdentityMemorySpace(env.CORTANA_DB, identity.principal);
   if (!space) return jsonResponse({ linked: false, entries: 0 });
 
@@ -83,7 +82,6 @@ export async function onRequestDelete(context: { request: Request; env: Env }): 
   if (!sameOrigin(request)) return jsonResponse({ error: "Niedozwolone źródło żądania." }, 403);
   const identity = await resolveIdentityPrincipal(env, request, ["cortana:memory:delete"]);
   if (!identity.ok) return jsonResponse({ error: identity.message }, identity.status);
-
   const space = await findIdentityMemorySpace(env.CORTANA_DB, identity.principal);
   if (!space) return jsonResponse({ error: "Nie znaleziono pamięci konta." }, 404);
 
