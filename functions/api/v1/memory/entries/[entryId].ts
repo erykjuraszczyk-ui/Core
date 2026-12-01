@@ -2,7 +2,7 @@ import {
   findIdentityMemorySpace, jsonResponse, parseJsonObject, parseTags, sameOrigin,
   type IdentityMemoryEnv,
 } from "../../../../lib/identity-memory";
-import { findSession } from "../../../../lib/auth-session";
+import { resolveIdentityPrincipal } from "../../../../lib/identity-memory";
 import { mapMemoryRow, type MemoryEntry, type MemoryKind } from "../../../../lib/memory-store";
 import { deleteMemoryVectors, upsertMemoryVector, type VectorizeIndex } from "../../../../lib/vector-memory";
 
@@ -16,12 +16,10 @@ export async function onRequestPatch(context: { request: Request; env: Env; para
   const { request, env, params } = context;
   if (!env.CORTANA_DB) return jsonResponse({ error: "Pamięć konta nie jest skonfigurowana." }, 503);
   if (!sameOrigin(request)) return jsonResponse({ error: "Niedozwolone źródło żądania." }, 403);
-  const session = await findSession(env, request);
-  if (!session) return jsonResponse({ error: "Wymagane jest zalogowanie." }, 401);
+  const identity = await resolveIdentityPrincipal(env, request, ["cortana:memory:write"]);
+  if (!identity.ok) return jsonResponse({ error: identity.message }, identity.status);
   if (!/^[a-f0-9-]{36}$/i.test(params.entryId)) return jsonResponse({ error: "Nieprawidłowy identyfikator wpisu." }, 400);
-  const space = await findIdentityMemorySpace(env.CORTANA_DB, {
-    issuer: session.row.issuer, subject: session.row.subject,
-  });
+  const space = await findIdentityMemorySpace(env.CORTANA_DB, identity.principal);
   if (!space) return jsonResponse({ error: "Pamięć konta nie została utworzona." }, 404);
 
   const idempotencyKey = request.headers.get("Idempotency-Key") || "";
@@ -62,12 +60,10 @@ export async function onRequestDelete(context: { request: Request; env: Env; par
   const { request, env, params } = context;
   if (!env.CORTANA_DB) return jsonResponse({ error: "Pamięć konta nie jest skonfigurowana." }, 503);
   if (!sameOrigin(request)) return jsonResponse({ error: "Niedozwolone źródło żądania." }, 403);
-  const session = await findSession(env, request);
-  if (!session) return jsonResponse({ error: "Wymagane jest zalogowanie." }, 401);
+  const identity = await resolveIdentityPrincipal(env, request, ["cortana:memory:delete"]);
+  if (!identity.ok) return jsonResponse({ error: identity.message }, identity.status);
   if (!/^[a-f0-9-]{36}$/i.test(params.entryId)) return jsonResponse({ error: "Nieprawidłowy identyfikator wpisu." }, 400);
-  const space = await findIdentityMemorySpace(env.CORTANA_DB, {
-    issuer: session.row.issuer, subject: session.row.subject,
-  });
+  const space = await findIdentityMemorySpace(env.CORTANA_DB, identity.principal);
   if (!space) return jsonResponse({ error: "Pamięć konta nie została utworzona." }, 404);
 
   const deleted = await env.CORTANA_DB.prepare(
