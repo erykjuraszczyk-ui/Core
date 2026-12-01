@@ -191,6 +191,8 @@ paths:
       security:
         - {}
         - MemoryCapability: []
+        - CoreSessionCookie: []
+        - CoreAccessToken: []
       requestBody:
         required: true
         content:
@@ -229,7 +231,15 @@ paths:
       description: Requires both the Core BFF session cookie and the existing memory capability. Explicit consent is required. After a successful link, the legacy capability hash is rotated so the old bearer token can no longer access the space.
       security:
         - CoreSessionCookie: []
+        - CoreAccessToken: []
           MemoryCapability: []
+        - CoreAccessToken: []
+      parameters:
+        - name: X-Cortana-Memory-Capability
+          in: header
+          required: false
+          description: Existing opaque memory capability; required for native-client linking. Use only over TLS.
+          schema: { type: string, minLength: 64, maxLength: 64 }
       requestBody:
         required: true
         content:
@@ -260,6 +270,7 @@ paths:
       summary: Get the current identity memory-space status
       security:
         - CoreSessionCookie: []
+        - CoreAccessToken: []
       responses:
         "200":
           description: Memory binding status and entry count
@@ -273,6 +284,7 @@ paths:
       summary: Create a new opt-in memory space for the authenticated identity
       security:
         - CoreSessionCookie: []
+        - CoreAccessToken: []
       requestBody:
         required: true
         content:
@@ -303,6 +315,7 @@ paths:
       description: Canonical D1 data is deleted before best-effort vector-index cleanup. This operation is irreversible.
       security:
         - CoreSessionCookie: []
+        - CoreAccessToken: []
       responses:
         "200":
           description: Identity memory space and entries deleted
@@ -319,6 +332,7 @@ paths:
       summary: List memory entries belonging to the authenticated identity
       security:
         - CoreSessionCookie: []
+        - CoreAccessToken: []
       responses:
         "200":
           description: Entries belonging to the identity-owned memory space
@@ -348,6 +362,7 @@ paths:
       summary: Save an explicitly approved memory entry for the authenticated identity
       security:
         - CoreSessionCookie: []
+        - CoreAccessToken: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -392,6 +407,7 @@ paths:
       summary: Correct an approved identity memory entry
       security:
         - CoreSessionCookie: []
+        - CoreAccessToken: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -419,6 +435,7 @@ paths:
       summary: Delete one entry from the authenticated identity memory space
       security:
         - CoreSessionCookie: []
+        - CoreAccessToken: []
       responses:
         "200":
           description: Entry removed from canonical D1 data; vector cleanup is best effort
@@ -433,11 +450,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        Short-lived OIDC access token issued by the selected identity provider. Core must
-        validate its signature using provider JWKS and enforce issuer, audience, expiry,
-        not-before, allowed algorithms and required scopes. This scheme describes the
-        target authenticated API; it does not imply that the current deployment already
-        issues or accepts these tokens.
+        Short-lived OIDC access token for a registered native public client. Core validates
+        RS256 signature via AUTH_JWKS_URL, exact issuer and API audience, expiry / not-before,
+        and azp or client_id against AUTH_NATIVE_CLIENT_IDS. Each native endpoint enforces
+        its required scope. Native apps use Authorization Code + PKCE and never embed a
+        client secret.
     CoreSessionCookie:
       type: apiKey
       in: cookie
