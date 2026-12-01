@@ -231,7 +231,6 @@ paths:
       description: Requires both the Core BFF session cookie and the existing memory capability. Explicit consent is required. After a successful link, the legacy capability hash is rotated so the old bearer token can no longer access the space.
       security:
         - CoreSessionCookie: []
-        - CoreAccessToken: []
           MemoryCapability: []
         - CoreAccessToken: []
       parameters:
