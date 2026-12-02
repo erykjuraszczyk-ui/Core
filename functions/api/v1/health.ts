@@ -9,6 +9,7 @@ type Env = {
   AUTH_CLIENT_SECRET?: string;
   AUTH_REDIRECT_URI?: string;
   AUTH_SESSION_ENCRYPTION_KEY?: string;
+  AUTH_NATIVE_CLIENT_IDS?: string;
 };
 
 export async function onRequestGet(context: { env: Env }): Promise<Response> {
@@ -23,13 +24,15 @@ export async function onRequestGet(context: { env: Env }): Promise<Response> {
 
   return Response.json({
     service: "cortana-core",
-    version: "0.12.0",
+    version: "0.14.0",
     status: languageModel && persistentMemory ? "ok" : "degraded",
     integrations: {
       languageModel,
       persistentMemory,
       vectorMemory: Boolean(env.CORTANA_VECTORIZE && languageModel),
       identitySession,
+      nativeIdentityBridge: Boolean(env.AUTH_NATIVE_CLIENT_IDS?.split(",").some((id) => id.trim())),
+      identityMemoryBindingConfigured: Boolean(env.CORTANA_DB),
       speechRecognition: "browser-api",
       speechSynthesis: "browser-api",
       vision: false,

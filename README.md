@@ -1,6 +1,6 @@
 # CORTANA CORE
 
-**CORTANA CORE v0.12.0 — Versioned Core API v1**
+**CORTANA CORE v0.14.0 — Native Identity Bridge**
 
 CORTANA is a browser-first, multi-platform AI agent project. v0.7.0 adds explicit response ratings and a local, reviewable preference-adaptation loop on top of the v0.6.0 personality profile. Semantic memory from v0.5.0 remains available.
 
@@ -128,3 +128,46 @@ A passing static check or sandbox run is not proof of safety. Human review and e
 - Normalizes chat errors to the machine-readable v1 API error envelope.
 - Keeps legacy `/api/chat` and `/api/health` routes available.
 - The OpenAPI memory routes remain contract-first and are not represented as deployed in this release.
+
+
+## v0.13.0 — Unified Memory & Identity Engine
+
+- Adds a D1 mapping from the authenticated OIDC identity (`issuer + subject`) to exactly one canonical memory space.
+- Existing browser memory can be linked only after an active BFF session, a valid legacy capability, and explicit user consent.
+- Linking rotates the legacy capability hash so the old bearer token stops authorizing the memory space.
+- A signed-in user can create a new account-bound memory space without receiving a bearer token in browser JavaScript.
+- Adds session-protected memory list, create, update and delete endpoints. Memory writes remain manual and user-approved.
+- Adds deterministic idempotent IDs for entry creation; replaying the same key and payload does not create duplicate entries.
+- The v1 chat endpoint resolves account memory from the server-side session and identity mapping only when the client explicitly sets `useMemory: true`.
+- D1 remains authoritative. Vectorize is a best-effort retrieval projection; it never grants ownership or authorization.
+- Legacy `/api/memory` remains available for compatibility, but a successfully linked space receives a new token hash.
+
+### v0.13.0 deployment
+
+1. Confirm the v0.11.2 Auth0 / OIDC BFF configuration and server-side Cloudflare secrets.
+2. Apply the new D1 migration:
+
+   `npx wrangler d1 execute YOUR_DATABASE_NAME --remote --file=migrations/0003_identity_memory_spaces.sql`
+
+3. Deploy the branch after review and merge. The browser sign-in control uses `/api/auth/login`.
+4. Sign in, then choose **WŁĄCZ PAMIĘĆ**. The UI asks whether to link the current local memory or create a separate account memory.
+
+### Explicit limits
+
+- This release enables account-bound memory for clients using the Core browser BFF session. Native Android PKCE login and device-key storage are a later client-integration milestone.
+- The release does not add memory revision history, conflict-merge UI, automatic transcript storage, camera/audio retention, or autonomous memory extraction.
+- Applying the D1 migration and configuring Auth0 in Cloudflare are operational deployment steps; they are not performed by the source-code PR.
+
+
+## v0.14.0 — Native Identity Bridge
+
+- Extends identity-bound memory endpoints to native public clients using short-lived OIDC access-token JWTs.
+- Verifies RS256 signatures, issuer, API audience, expiry / not-before, and the token's `azp` or `client_id` against `AUTH_NATIVE_CLIENT_IDS`.
+- Enforces route-specific scopes for native chat, memory read/write/delete and legacy-memory linking.
+- Keeps browser authentication on the existing server-side OIDC BFF and Secure, HttpOnly session cookie.
+- Allows native mutation calls without a browser `Origin` header only when a JWT bearer is presented; the route still verifies the token and scope.
+- Documents Authorization Code + PKCE, verified platform callbacks and OS-protected token storage for Android, Windows and Linux.
+
+Configure `AUTH_NATIVE_CLIENT_IDS` as a comma-separated Cloudflare Pages environment value after registering native/public OIDC applications. See [Native Identity Bridge](docs/architecture/NATIVE_IDENTITY_0.14.0.md).
+
+This Core release adds the shared API authentication boundary and integration contract. It does not create or publish Android, Windows or Linux binaries; each native client repository must implement its own PKCE callback and secure token storage.

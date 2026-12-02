@@ -67,7 +67,7 @@ function validateMessages(value: unknown): { messages?: ChatMessage[]; error?: s
   return { messages };
 }
 
-export async function onRequestPost(context: { request: Request; env: Env }): Promise<Response> {
+async function handleChatRequest(context: { request: Request; env: Env }, trustedMemorySpaceId?: string): Promise<Response> {
   const { request, env } = context;
   if (!validOrigin(request)) return json({ error: "Niedozwolone źródło żądania." }, 403);
   if (!request.headers.get("Content-Type")?.toLowerCase().includes("application/json")) return json({ error: "Wymagany jest Content-Type: application/json." }, 415);
@@ -94,13 +94,21 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
   }, 503);
 
   let memoryContext = "";
-  if (typeof body.memoryToken === "string" && body.memoryToken.length > 0) {
+  let memorySpaceId = trustedMemorySpaceId;
+  if (memorySpaceId && !/^[a-f0-9-]{36}$/i.test(memorySpaceId)) {
+    return json({ error: "Nieprawidłowa przestrzeń pamięci." }, 400);
+  }
+  if (!memorySpaceId && typeof body.memoryToken === "string" && body.memoryToken.length > 0) {
     if (!env.CORTANA_DB) return json({ error: "Pamięć nie jest skonfigurowana po stronie serwera." }, 503);
     const space = await findMemorySpace(env.CORTANA_DB, body.memoryToken);
     if (!space) return json({ error: "Token pamięci jest nieprawidłowy. Wyłącz pamięć lub skonfiguruj ją ponownie." }, 401);
+    memorySpaceId = space.id;
+  }
+  if (memorySpaceId) {
+    if (!env.CORTANA_DB) return json({ error: "Pamięć nie jest skonfigurowana po stronie serwera." }, 503);
     const latestUserMessage = validated.messages[validated.messages.length - 1]?.content || "";
-    const vectorMatches = await retrieveVectorMemoryContext(env.CORTANA_DB, env.CORTANA_VECTORIZE, env, space.id, latestUserMessage);
-    const memories = vectorMatches ?? await retrieveMemoryContext(env.CORTANA_DB, space.id, latestUserMessage);
+    const vectorMatches = await retrieveVectorMemoryContext(env.CORTANA_DB, env.CORTANA_VECTORIZE, env, memorySpaceId, latestUserMessage);
+    const memories = vectorMatches ?? await retrieveMemoryContext(env.CORTANA_DB, memorySpaceId, latestUserMessage);
     if (memories.length) memoryContext = memories.map((entry, index) => `[${index + 1}] (${entry.kind}) ${entry.content}`).join("\n").slice(0, 7000);
   }
 
@@ -135,4 +143,16 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     status: 200,
     headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff" },
   });
+}
+
+
+export async function onRequestPost(context: { request: Request; env: Env }): Promise<Response> {
+  return handleChatRequest(context);
+}
+
+export async function onRequestPostWithMemorySpace(
+  context: { request: Request; env: Env },
+  trustedMemorySpaceId: string,
+): Promise<Response> {
+  return handleChatRequest(context, trustedMemorySpaceId);
 }

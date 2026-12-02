@@ -1,8 +1,14 @@
-import { onRequestPost as legacyChat } from "../chat";
+import { onRequestPost as legacyChat, onRequestPostWithMemorySpace } from "../chat";
 
-type ChatContext = Parameters<typeof legacyChat>[0];
+import { findIdentityMemorySpace, resolveIdentityPrincipal, type IdentityMemoryEnv } from "../../lib/identity-memory";
+import { readBearerToken } from "../../lib/identity";
 
-const ALLOWED_BODY_KEYS = new Set(["messages", "personality", "mood"]);
+type LegacyChatContext = Parameters<typeof legacyChat>[0];
+type ChatContext = Omit<LegacyChatContext, "env"> & {
+  env: LegacyChatContext["env"] & IdentityMemoryEnv;
+};
+
+const ALLOWED_BODY_KEYS = new Set(["messages", "personality", "mood", "useMemory"]);
 const MAX_BODY_BYTES = 24_000;
 
 function apiError(status: number, code: string, message: string, retryable = false): Response {
@@ -85,14 +91,11 @@ async function normalizeError(response: Response): Promise<Response> {
 export async function onRequestPost(context: ChatContext): Promise<Response> {
   const { request } = context;
   const authorization = request.headers.get("Authorization");
-  let memoryCapability: string | undefined;
-
-  if (authorization !== null) {
-    const match = /^Bearer ([a-f0-9]{64})$/.exec(authorization);
-    if (!match) {
-      return apiError(401, "INVALID_MEMORY_CAPABILITY", "Nieprawidłowy token pamięci.");
-    }
-    memoryCapability = match[1];
+  const capabilityMatch = /^Bearer ([a-f0-9]{64})$/.exec(authorization || "");
+  const memoryCapability = capabilityMatch?.[1];
+  const nativeAccessToken = authorization !== null && !memoryCapability;
+  if (nativeAccessToken && !readBearerToken(request)) {
+    return apiError(401, "INVALID_AUTHORIZATION", "Nieprawidłowy nagłówek Authorization.");
   }
 
   if (!request.headers.get("Content-Type")?.toLowerCase().includes("application/json")) {
@@ -124,6 +127,22 @@ export async function onRequestPost(context: ChatContext): Promise<Response> {
     return apiError(400, "INVALID_REQUEST_BODY", "Treść żądania musi być obiektem JSON.");
   }
 
+  if (payload.useMemory !== undefined && typeof payload.useMemory !== "boolean") {
+    return apiError(400, "INVALID_MEMORY_OPTION", "useMemory musi mieć wartość true albo false.");
+  }
+  let nativeIdentity: Awaited<ReturnType<typeof resolveIdentityPrincipal>> | null = null;
+  if (nativeAccessToken) {
+    nativeIdentity = await resolveIdentityPrincipal(
+      context.env,
+      request,
+      payload.useMemory === true
+        ? ["cortana:chat:invoke", "cortana:memory:read"]
+        : ["cortana:chat:invoke"],
+    );
+    if (!nativeIdentity.ok) {
+      return apiError(nativeIdentity.status, nativeIdentity.code, nativeIdentity.message, nativeIdentity.status === 503);
+    }
+  }
   const unexpected = Object.keys(payload).find((key) => !ALLOWED_BODY_KEYS.has(key));
   if (unexpected) {
     return apiError(
@@ -135,8 +154,26 @@ export async function onRequestPost(context: ChatContext): Promise<Response> {
     );
   }
 
+  const { useMemory, ...chatPayload } = payload;
+  if (useMemory === true) {
+    if (memoryCapability) return apiError(400, "CONFLICTING_MEMORY_AUTH", "Wybierz pamięć konta albo lokalny token pamięci, nie oba jednocześnie.");
+    const identity = nativeIdentity?.ok
+      ? nativeIdentity
+      : await resolveIdentityPrincipal(context.env, request, ["cortana:memory:read"]);
+    if (!identity.ok) {
+      return apiError(identity.status, identity.code, identity.message, identity.status === 503);
+    }
+    if (!context.env.CORTANA_DB) return apiError(503, "MEMORY_NOT_CONFIGURED", "Pamięć nie jest skonfigurowana po stronie serwera.", true);
+    const space = await findIdentityMemorySpace(context.env.CORTANA_DB, identity.principal);
+    if (!space) return apiError(409, "MEMORY_NOT_LINKED", "Najpierw utwórz lub powiąż pamięć z kontem.");
+    return normalizeError(await onRequestPostWithMemorySpace({
+      ...context,
+      request: forwardedRequest(request, JSON.stringify(chatPayload)),
+    }, space.space_id));
+  }
+
   const body = JSON.stringify({
-    ...payload,
+    ...chatPayload,
     ...(memoryCapability ? { memoryToken: memoryCapability } : {}),
   });
   return normalizeError(await legacyChat({

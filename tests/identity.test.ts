@@ -112,4 +112,28 @@ describe("CORTANA identity verification", () => {
       headers: { Authorization: "bearer a.b.c" },
     }))).toBeNull();
   });
+
+  it("enforces an explicit native client allowlist", async () => {
+    const jwt = await token({ azp: "native-client-android" });
+    const allowed = await verifyAccessToken(jwt, {
+      ...config,
+      allowedClientIds: ["native-client-android", "native-client-desktop"],
+    }, 1_800_000_100);
+    expect(allowed.ok).toBe(true);
+
+    const rejected = await verifyAccessToken(jwt, {
+      ...config,
+      allowedClientIds: ["different-native-client"],
+    }, 1_800_000_100);
+    expect(rejected).toEqual({ ok: false, reason: "invalid_token" });
+  });
+
+  it("rejects native allowlist enforcement when the token has no client identifier", async () => {
+    const jwt = await token();
+    const result = await verifyAccessToken(jwt, {
+      ...config,
+      allowedClientIds: ["native-client-android"],
+    }, 1_800_000_100);
+    expect(result).toEqual({ ok: false, reason: "invalid_token" });
+  });
 });

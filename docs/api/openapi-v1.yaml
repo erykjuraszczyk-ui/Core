@@ -191,6 +191,8 @@ paths:
       security:
         - {}
         - MemoryCapability: []
+        - CoreSessionCookie: []
+        - CoreAccessToken: []
       requestBody:
         required: true
         content:
@@ -221,55 +223,118 @@ paths:
           $ref: "#/components/responses/BadGateway"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-  /api/v1/memory/spaces:
+  /api/v1/memory/link:
     post:
       tags: [Memory]
-      operationId: createMemorySpace
-      summary: Create an opt-in memory space
-      description: |
-        First-party bootstrap operation. Returns an opaque bearer capability once.
-        This capability is not an account identity or a native-client session. Do not use it
-        for cross-device Android or Cortana World access until session authentication,
-        expiry, rotation and revocation are implemented and reviewed.
+      operationId: linkLegacyMemoryToIdentity
+      summary: Link an existing memory capability to the authenticated OIDC identity
+      description: Requires both the Core BFF session cookie and the existing memory capability. Explicit consent is required. After a successful link, the legacy capability hash is rotated so the old bearer token can no longer access the space.
+      security:
+        - CoreSessionCookie: []
+          MemoryCapability: []
+        - CoreAccessToken: []
+      parameters:
+        - name: X-Cortana-Memory-Capability
+          in: header
+          required: false
+          description: Existing opaque memory capability; required for native-client linking. Use only over TLS.
+          schema: { type: string, minLength: 64, maxLength: 64 }
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              properties:
-                consent:
-                  type: boolean
-                  const: true
               required: [consent]
+              properties:
+                consent: { type: boolean, const: true }
               additionalProperties: false
       responses:
         "201":
-          description: Memory space created; capability is returned once
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [created, capability]
-                properties:
-                  created: { type: boolean, const: true }
-                  capability: { type: string, minLength: 64 }
-        "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Memory space linked to the authenticated identity
+        "200":
+          description: The same memory space was already linked to this identity
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "429":
-          $ref: "#/components/responses/RateLimited"
+        "409":
+          description: Identity already owns another space, or the space is linked to another identity
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/memory/spaces:
+    get:
+      tags: [Memory]
+      operationId: getCurrentIdentityMemorySpace
+      summary: Get the current identity memory-space status
+      security:
+        - CoreSessionCookie: []
+        - CoreAccessToken: []
+      responses:
+        "200":
+          description: Memory binding status and entry count
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      tags: [Memory]
+      operationId: createIdentityMemorySpace
+      summary: Create a new opt-in memory space for the authenticated identity
+      security:
+        - CoreSessionCookie: []
+        - CoreAccessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [consent]
+              properties:
+                consent: { type: boolean, const: true }
+              additionalProperties: false
+      responses:
+        "201":
+          description: A new memory space was created and bound to the identity; no bearer token is returned
+        "200":
+          description: The identity already has a memory space
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      tags: [Memory]
+      operationId: deleteIdentityMemorySpace
+      summary: Delete all entries and the memory space bound to the current identity
+      description: Canonical D1 data is deleted before best-effort vector-index cleanup. This operation is irreversible.
+      security:
+        - CoreSessionCookie: []
+        - CoreAccessToken: []
+      responses:
+        "200":
+          description: Identity memory space and entries deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/memory/entries:
     get:
       tags: [Memory]
-      operationId: listMemoryEntries
-      summary: List approved memory entries
+      operationId: listIdentityMemoryEntries
+      summary: List memory entries belonging to the authenticated identity
       security:
-        - MemoryCapability: []
+        - CoreSessionCookie: []
+        - CoreAccessToken: []
       responses:
         "200":
-          description: Entries belonging to the authorized memory space
+          description: Entries belonging to the identity-owned memory space
           headers:
             Cache-Control:
               schema: { type: string, const: no-store }
@@ -286,16 +351,17 @@ paths:
                       $ref: "#/components/schemas/MemoryEntry"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
     post:
       tags: [Memory]
-      operationId: createMemoryEntry
-      summary: Save an explicitly approved memory entry
+      operationId: createIdentityMemoryEntry
+      summary: Save an explicitly approved memory entry for the authenticated identity
       security:
-        - MemoryCapability: []
+        - CoreSessionCookie: []
+        - CoreAccessToken: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -306,7 +372,7 @@ paths:
               $ref: "#/components/schemas/MemoryEntryCreate"
       responses:
         "201":
-          description: Canonical D1 entry created
+          description: Canonical D1 entry created or safely replayed using the same idempotency key and payload
           content:
             application/json:
               schema:
@@ -316,18 +382,16 @@ paths:
                   entry: { $ref: "#/components/schemas/MemoryEntry" }
                   projection:
                     type: string
-                    enum: [pending, indexed, unavailable]
+                    enum: [indexed, unavailable]
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "409":
-          description: Idempotency key reused with a different request or memory limit reached
+          description: Idempotency key reused with a different payload
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiError" }
-        "429":
-          $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/memory/entries/{entryId}:
@@ -338,10 +402,11 @@ paths:
         schema: { type: string, format: uuid }
     patch:
       tags: [Memory]
-      operationId: updateMemoryEntry
-      summary: Correct an approved memory entry
+      operationId: updateIdentityMemoryEntry
+      summary: Correct an approved identity memory entry
       security:
-        - MemoryCapability: []
+        - CoreSessionCookie: []
+        - CoreAccessToken: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -352,7 +417,7 @@ paths:
               $ref: "#/components/schemas/MemoryEntryPatch"
       responses:
         "200":
-          description: Canonical entry updated
+          description: Canonical entry updated; repeating the same state-setting update is safe
           content:
             application/json:
               schema:
@@ -363,50 +428,20 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          description: Idempotency or version conflict
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ApiError" }
     delete:
       tags: [Memory]
-      operationId: deleteMemoryEntry
-      summary: Delete one memory entry
+      operationId: deleteIdentityMemoryEntry
+      summary: Delete one entry from the authenticated identity memory space
       security:
-        - MemoryCapability: []
+        - CoreSessionCookie: []
+        - CoreAccessToken: []
       responses:
         "200":
-          description: Entry is no longer retrievable; index cleanup may complete asynchronously
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [deleted]
-                properties:
-                  deleted: { type: boolean, const: true }
+          description: Entry removed from canonical D1 data; vector cleanup is best effort
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
-  /api/v1/memory/spaces/current:
-    delete:
-      tags: [Memory]
-      operationId: deleteMemorySpace
-      summary: Delete the current memory space and revoke its capability
-      security:
-        - MemoryCapability: []
-      responses:
-        "200":
-          description: Canonical records are deleted and capability is revoked
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [deleted]
-                properties:
-                  deleted: { type: boolean, const: true }
-        "401":
-          $ref: "#/components/responses/Unauthorized"
 components:
   securitySchemes:
     CoreAccessToken:
@@ -414,11 +449,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        Short-lived OIDC access token issued by the selected identity provider. Core must
-        validate its signature using provider JWKS and enforce issuer, audience, expiry,
-        not-before, allowed algorithms and required scopes. This scheme describes the
-        target authenticated API; it does not imply that the current deployment already
-        issues or accepts these tokens.
+        Short-lived OIDC access token for a registered native public client. Core validates
+        RS256 signature via AUTH_JWKS_URL, exact issuer and API audience, expiry / not-before,
+        and azp or client_id against AUTH_NATIVE_CLIENT_IDS. Each native endpoint enforces
+        its required scope. Native apps use Authorization Code + PKCE and never embed a
+        client secret.
     CoreSessionCookie:
       type: apiKey
       in: cookie
@@ -429,8 +464,9 @@ components:
       scheme: bearer
       bearerFormat: opaque-256-bit-capability
       description: |
-        Existing first-party memory-space capability. Not a user login or native-client session.
-        The current implementation does not demonstrate expiry, rotation or revocation.
+        Legacy first-party memory-space capability used only for the explicit link operation
+        and compatibility routes. Linking rotates the stored capability hash. It is not a user
+        login or a native-client session.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key

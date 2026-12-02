@@ -10,6 +10,7 @@ type StreamHandlers = {
   onError?: (message: string) => void;
   signal?: AbortSignal;
   memoryToken?: string;
+  useAccountMemory?: boolean;
   personality?: "balanced" | "analytical" | "warm" | "concise";
   mood?: "neutral" | "curious" | "supportive" | "focused" | "positive" | "calm";
 };
@@ -37,13 +38,16 @@ export async function streamAgentReply(
   const response = await fetch("/api/v1/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "text/event-stream", ...(handlers.memoryToken ? { Authorization: `Bearer ${handlers.memoryToken}` } : {}) },
-    body: JSON.stringify({ messages, ...(handlers.personality ? { personality: handlers.personality } : {}), ...(handlers.mood ? { mood: handlers.mood } : {}) }),
+    body: JSON.stringify({ messages, ...(handlers.useAccountMemory ? { useMemory: true } : {}), ...(handlers.personality ? { personality: handlers.personality } : {}), ...(handlers.mood ? { mood: handlers.mood } : {}) }),
     signal: handlers.signal,
   });
 
   if (!response.ok) {
-    const data = await response.json().catch(() => ({})) as { error?: string };
-    throw new Error(data.error || `Błąd API (${response.status}).`);
+    const data = await response.json().catch(() => ({})) as {
+      error?: string | { message?: string };
+    };
+    const message = typeof data.error === "string" ? data.error : data.error?.message;
+    throw new Error(message || `Błąd API (${response.status}).`);
   }
   if (!response.body) throw new Error("Dostawca nie zwrócił strumienia odpowiedzi.");
 

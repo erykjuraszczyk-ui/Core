@@ -1,6 +1,6 @@
 # CORTANA CORE — Project Specification
 
-**Baseline:** v0.10.0 · **Primary client:** browser · **Default language:** Polish
+**Baseline:** v0.14.0 · **Primary client:** browser · **Default language:** Polish
 
 This specification consolidates the source concept in *CORTANA — Instrukcja Systemu Żywego v2.0* with the initial implementation decisions.
 
@@ -163,3 +163,48 @@ Software state and retrieval behavior are not evidence of subjective experience 
 - Vitest covers valid input, empty and oversized artifacts, UTF-8 byte counting, malformed UTF-8, NUL bytes, and non-byte inputs.
 - CI syntax-checks the Bash launcher.
 - CI does not launch Docker or gVisor; host-side isolation tests remain a separate validation requirement.
+
+
+## 15. v0.11.2 Identity Session
+
+- Adds OpenID Connect Authorization Code + PKCE for the browser Backend-for-Frontend.
+- OIDC access, ID and refresh tokens remain encrypted server-side in D1; the browser receives only an opaque Secure, HttpOnly, SameSite session cookie.
+- Session refresh uses a D1 lease and stores rotated refresh tokens server-side.
+- Production use requires provider tenant configuration, exact callback URLs, D1 migration 0002, a fresh AES-256 session encryption secret, and deployment security review.
+- This browser BFF session is not the native Android PKCE client.
+
+## 16. v0.12.0 Versioned Core API v1
+
+- Adds runtime `GET /api/v1/health` and `POST /api/v1/chat` adapters while retaining legacy routes.
+- Moves the browser chat client to the versioned endpoint.
+- Moves the compatibility memory capability from JSON into the Authorization bearer header for v1 chat.
+- Normalizes v1 chat errors into the stable error envelope.
+
+## 17. v0.13.0 Unified Memory & Identity Engine
+
+- Adds `identity_memory_spaces`, mapping one OIDC `issuer + subject` pair to one canonical D1 memory space, with a unique mapping per space.
+- Existing legacy memory can be linked only with an active session, proof of the existing capability, and explicit consent. Link plus capability rotation is a D1 batch transaction.
+- New account memory is created only after explicit consent and does not return a bearer token to browser code.
+- Account memory CRUD routes derive the space from the server-side session; clients cannot provide a space ID.
+- Entry creation uses a deterministic UUID derived from identity and `Idempotency-Key`, preventing duplicate entries on request replay.
+- The v1 chat route resolves account memory server-side only when the user explicitly enables memory.
+- D1 remains authoritative. Vectorize indexing is best effort; vector IDs never authorize access.
+- Memory remains manually managed. Conversations and raw microphone/camera data are not automatically persisted.
+
+**Deployment requirements:** apply `migrations/0003_identity_memory_spaces.sql` after migrations 0001 and 0002, configure the v0.11.2 OIDC BFF secrets, and deploy the reviewed release.
+
+**Not included:** native Android PKCE/Keystore integration, native Windows/Linux clients, memory revision history, conflict-merge UI, automatic transcript ingestion, or autonomous memory extraction.
+
+
+## 18. v0.14.0 Native Identity Bridge
+
+- Extends the v0.13.0 identity-memory resolver to accept either a browser BFF session or a short-lived native access token.
+- Native JWTs must use RS256 and pass signature verification, exact issuer, Core API audience, expiry / not-before, and an allowlisted `azp` or `client_id`.
+- The allowlist is configured with `AUTH_NATIVE_CLIENT_IDS`; an empty allowlist fails closed for native access.
+- Native tokens require route-specific scopes: `cortana:chat:invoke`, `cortana:memory:read`, `cortana:memory:write`, `cortana:memory:delete`, and `cortana:memory:link`.
+- Browser BFF sessions retain their server-side HttpOnly cookie semantics and do not require native token scopes.
+- Native account-memory linking presents the legacy capability in `X-Cortana-Memory-Capability` alongside the native JWT. The capability is used only as proof of ownership and rotated on successful link.
+- No native client secret is stored in Core or shipped in a mobile/desktop binary.
+- Native clients use Authorization Code + PKCE in the system browser and store refresh credentials only in platform-protected storage.
+- The Core server does not provide a native refresh-token endpoint; native clients renew through the identity provider.
+- The release adds the server-side protocol boundary and platform integration documentation. Native client binaries and their platform-specific PKCE implementations remain separate work.

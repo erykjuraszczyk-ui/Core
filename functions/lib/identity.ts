@@ -2,6 +2,7 @@ export type IdentityConfig = {
   issuer: string;
   audience: string;
   jwksUrl: string;
+  allowedClientIds?: string[];
 };
 
 export type AuthenticatedPrincipal = {
@@ -20,6 +21,7 @@ type JwtHeader = { alg?: unknown; kid?: unknown; crit?: unknown };
 type JwtClaims = {
   iss?: unknown; aud?: unknown; exp?: unknown; nbf?: unknown;
   iat?: unknown; sub?: unknown; scope?: unknown; permissions?: unknown;
+  azp?: unknown; client_id?: unknown;
 };
 type JsonWebKeySet = { keys?: JsonWebKey[] };
 
@@ -156,7 +158,11 @@ export async function verifyAccessToken(
   }
 
   const audiences = parseAudience(claims.aud);
-  if (claims.iss !== config.issuer || !audiences.includes(config.audience) ||
+  const allowedClientIds = config.allowedClientIds?.filter((value) => typeof value === "string" && value.trim()) || [];
+  const tokenClientId = typeof claims.azp === "string" ? claims.azp
+    : typeof claims.client_id === "string" ? claims.client_id : null;
+  if ((allowedClientIds.length > 0 && (!tokenClientId || !allowedClientIds.includes(tokenClientId))) ||
+      claims.iss !== config.issuer || !audiences.includes(config.audience) ||
       typeof claims.sub !== "string" || !claims.sub ||
       typeof claims.exp !== "number" || !Number.isFinite(claims.exp) ||
       claims.exp <= nowSeconds - CLOCK_TOLERANCE_SECONDS ||
